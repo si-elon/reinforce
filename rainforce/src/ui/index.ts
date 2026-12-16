@@ -144,6 +144,32 @@ export const ToastRoot = () => html`<div class="toast-root" aria-live="polite" a
   ${toasts.value.map((t) => html`<div class=${["toast", t.kind].join(" ")} key=${t.id}>${t.text}</div>`)}
 </div>`;
 
+// ------------------------------------------------------------------ Andon button (stop the line)
+// Calm token (`--andon`), one tap, always reachable. Stopping is honored,
+// never danger-red and never hidden behind a confirm wall.
+export const AndonButton = ({ onClick, active }: Props) => html`
+  <button class="btn btn-subtle andon-btn" aria-label=${active ? "Recovery mode is active" : "Stop the line — recovery mode"}
+    title=${active ? "Recovery mode is active" : "Stop the line"} onClick=${onClick}>
+    ${Icon({ name: active ? "play" : "stop", size: 16 })}
+    <span class="andon-label">${active ? "Recovery mode" : "Andon · stop the line"}</span>
+  </button>`;
+
+// ------------------------------------------------------------------ Recovery banner
+// Decision-framed, never failure-framed (copy rule, ui_spec §4).
+export const RecoveryBanner = ({ reason, onClear }: Props) => html`
+  <div class="recovery-banner" role="status" aria-live="polite">
+    <div class="row" style=${"gap:var(--sp-2);align-items:center"}>
+      ${Icon({ name: "alertCircle", size: 18, label: "Recovery mode" })}
+      <div style=${"flex:1;min-width:0"}>
+        <div class="kicker" style=${"text-transform:none;font-weight:600"}>Recovery mode</div>
+        <div class="small">${reason || "The line is stopped. Protected core takes priority; everything else is deferred."}</div>
+      </div>
+      ${onClear ? html`<button class="btn btn-sm" onClick=${onClear}>Resume normal plan</button>` : null}
+    </div>
+  </div>`;
+
+
+
 // ------------------------------------------------------------------ Tooltip (title-based, keyboard accessible)
 export const Tooltip = ({ text, children }: Props) => html`<span class="tip" tabIndex="0" title=${text}>${children}</span>`;
 

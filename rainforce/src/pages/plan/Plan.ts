@@ -4,10 +4,7 @@ import { html } from "htm/preact";
 import { signal } from "@preact/signals";
 import { navigate } from "../../router.ts";
 import { Card, Button, Badge, Progress, Icon, Drawer, Skeleton, EmptyState } from "../../ui/index.ts";
-import { dataSignal, minutes, dayPhase, fmtDate, refreshKey } from "../../lib/hooks.ts";
-import { apiPost } from "../../api/client.ts";
-import { toast } from "../../ui/index.ts";
-import { markSaving, markSaved, markFailed, boot } from "../../state/store.ts";
+import { dataSignal, minutes, dayPhase, fmtDate } from "../../lib/hooks.ts";
 
 const drawerTask = signal<any>(null);
 
@@ -75,24 +72,14 @@ export function DayDetailPage({ n }: { n: string }) {
 }
 
 export function TaskRow({ task, onOpen }: any) {
-  const toggle = async (t: any) => {
-    markSaving();
-    try {
-      await apiPost("/api/tasks/" + t.id, { completed: !t.completed });
-      t.completed = !t.completed;
-      markSaved();
-      toast(t.completed ? "Task completed" : "Task reopened");
-      window.dispatchEvent(new CustomEvent("rf-refresh"));
-      refreshKey("api:/api/plan/day/" + t.day_num);
-      refreshKey("api:/api/plan");
-    } catch { markFailed(); }
-  };
   const target = legacyHref(task.href);
+  // Read-only archive view (ULT-014): task completion is a write that belongs
+  // to Mission Control; the plan surface displays status without mutating.
   return html`<div class=${["task-row", task.completed ? "done" : ""].join(" ")}>
-    <input type="checkbox" class="task-check" checked=${task.completed} aria-label=${"Complete " + task.title} onChange=${() => toggle(task)} />
+    <input type="checkbox" class="task-check" checked=${task.completed} disabled aria-label=${task.completed ? "Completed" : "Open"} />
     <div style=${"flex:1;min-width:0"}>
       <div class="task-title" onClick=${onOpen}>${task.title}</div>
-      <div class="xs muted">${task.kind} · ${minutes(task.estimate_min)}${task.optional ? " · optional" : ""}</div>
+      <div class="xs muted">${task.completed ? "completed" : task.kind} · ${minutes(task.estimate_min)}${task.optional ? " · optional" : ""}</div>
     </div>
     <button class="icon-btn" aria-label="Task details" onClick=${onOpen}>${Icon({ name: "info", size: 16 })}</button>
     <a class="icon-btn" href=${target} onClick=${(e: any) => { e.preventDefault(); navigate(target); }} aria-label="Open task destination">${Icon({ name: "external", size: 16 })}</a>
@@ -114,18 +101,12 @@ function legacyHref(href: string) {
 
 export function TaskDrawer() {
   const t = drawerTask.value;
-  const complete = async () => {
-    if (!t) return;
-    markSaving();
-    try { await apiPost("/api/tasks/" + t.id, { completed: !t.completed }); t.completed = !t.completed; markSaved(); toast("Saved"); window.dispatchEvent(new CustomEvent("rf-refresh")); } catch { markFailed(); }
-  };
   return Drawer({
     open: Boolean(t), title: t?.title || "", onClose: () => (drawerTask.value = null),
     children: t ? html`<div class="stack">
       <p class="small">${t.description}</p>
       <div class="row">${Badge({ children: t.kind })}${t.completed ? Badge({ variant: "success", children: "Completed" }) : Badge({ children: "Open" })}${minutes(t.estimate_min)}</div>
       <${Button} variant="primary" icon="external" onClick=${() => { navigate(legacyHref(t.href)); drawerTask.value = null; }}>Open<//>
-      <${Button} icon=${t.completed ? "x" : "check"} onClick=${complete}>${t.completed ? "Reopen task" : "Complete task"}<//>
     </div>` : null,
   });
 }

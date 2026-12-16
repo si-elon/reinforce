@@ -13,9 +13,10 @@
 export type RouteSpec = { path: string; title: string; group: string; sub?: string };
 
 export const ROUTES: readonly RouteSpec[] = [
-  { path: "/plan", title: "Plan", group: "workspace", sub: "The 19-day campaign spine" },
+  { path: "/plan", title: "Plan", group: "workspace", sub: "The 19-day campaign spine (read-only archive)" },
   { path: "/plan/day/:n", title: "Plan · Day", group: "workspace", sub: "Day detail" },
-  { path: "/", title: "Overview", group: "workspace", sub: "What do I do now" },
+  { path: "/", title: "Mission Control", group: "workspace", sub: "The one next action" },
+  { path: "/overview", title: "Overview", group: "workspace", sub: "What do I do now" },
   { path: "/sat", title: "SAT Workspace", group: "sat", sub: "Digital SAT position" },
   { path: "/sat/math", title: "SAT · Math", group: "sat", sub: "Math topics" },
   { path: "/sat/reading-writing", title: "SAT · Reading & Writing", group: "sat", sub: "R&W topics" },

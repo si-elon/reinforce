@@ -8,6 +8,7 @@ import { startRouter, register, navigate, resolve } from "./router.ts";
 import { loadBootstrap, route, booted } from "./state/store.ts";
 import { AppShell, bindGlobalKeys } from "./layout/AppShell.ts";
 import { OverviewPage } from "./pages/Overview.ts";
+import { MissionControlPage } from "./pages/mission/MissionControl.ts";
 import { PlanPage, DayDetailPage } from "./pages/plan/Plan.ts";
 import { SatOverviewPage, SatIndexPage, TopicLessonPage, DesmosIndexPage, DesmosLessonPage, SatProgressPage } from "./pages/sat/Sat.ts";
 import { PracticePage, SessionRunnerPage, ExamCenterPage } from "./pages/practice/Practice.ts";
@@ -26,7 +27,8 @@ import { ROUTES } from "./shared/routes.ts";
 const RENDER: Record<string, (params: Record<string, string>) => any> = {
   "/plan": () => PlanPage(),
   "/plan/day/:n": ({ n }) => DayDetailPage({ n }),
-  "/": () => OverviewPage(),
+  "/": () => MissionControlPage(),
+  "/overview": () => OverviewPage(),
   "/sat": () => SatOverviewPage(),
   "/sat/math": () => SatIndexPage({ subject: "math" }),
   "/sat/reading-writing": () => SatIndexPage({ subject: "rw" }),
@@ -83,7 +85,7 @@ effect(() => {
 window.addEventListener("rf-refresh", () => { loadBootstrap(); });
 
 function NotFound() {
-  return html`<div class="empty"><b>404</b><p class="small muted">The link may be from an older release; the navigation has moved.</p><button class="btn btn-primary" onClick=${() => navigate("/")}>Go to Overview</button></div>`;
+  return html`<div class="empty"><b>404</b><p class="small muted">The link may be from an older release; the navigation has moved.</p><button class="btn btn-primary" onClick=${() => navigate("/overview")}>Go to Overview</button></div>`;
 }
 
 const Root = () => booted.value ? html`<${AppShell} page=${page.value} />` : html`<div style=${"display:grid;place-items:center;min-height:100vh"}><div class="brand"><div class="brand-mark">R</div><b>Rainforce</b></div></div>`;
