@@ -3,10 +3,11 @@
 import { html } from "htm/preact";
 import { signal } from "@preact/signals";
 import { navigate } from "../../router.ts";
-import { Card, Button, Badge, Icon, StatCard, Skeleton, EmptyState, Table, Pagination, Select, SearchInput, ChartLine, ChartBar, ChartDonut } from "../../ui/index.ts";
-import { apiGet } from "../../api/client.ts";
+import { Card, Button, Badge, Icon, StatCard, Skeleton, EmptyState, Table, Pagination, Select, Input, SearchInput, ChartLine, ChartBar, ChartDonut } from "../../ui/index.ts";
+import { apiGet, apiPost } from "../../api/client.ts";
 import { download } from "../../api/client.ts";
 import { toast } from "../../ui/index.ts";
+import { loadBootstrap } from "../../state/store.ts";
 import { fmtDate, cachedSignal, refreshKey } from "../../lib/hooks.ts";
 const nz = (v: any, f: any) => (v === null || v === undefined ? f : v);
 
@@ -53,6 +54,49 @@ export function AnalyticsPage() {
   </div>`;
 }
 
+// ULT-003 (fixes F-mock-entry): the gate score-entry front door. The form
+// posts to /api/mock with a source label; the section-simulation fallback is
+// labeled non-adaptive. The server validates ranges + source and records
+// submitted_at; recording again replaces the stored score (existing
+// mock_tests semantics).
+const mockForm = signal<any>(null);
+const mockBusy = signal(false);
+function MockScoreForm({ mocks, sources }: { mocks: any[]; sources: any[] }) {
+  if (mockForm.value === null) {
+    const seed = mocks.find((m: any) => !m.total_score) || mocks[0];
+    mockForm.value = seed
+      ? { id: String(seed.id), rwScore: seed.rw_score ?? "", mathScore: seed.math_score ?? "", source: seed.source || "bluebook", notes: seed.notes || "" }
+      : { id: "1", rwScore: "", mathScore: "", source: "bluebook", notes: "" };
+  }
+  const form = mockForm;
+  const save = async () => {
+    mockBusy.value = true;
+    try {
+      await apiPost("/api/mock", { id: Number(form.value.id), rwScore: Number(form.value.rwScore), mathScore: Number(form.value.mathScore), source: form.value.source, notes: form.value.notes });
+      toast("Checkpoint score recorded");
+      mockForm.value = null; // re-seed from fresh data on the next render
+      refreshKey("analytics-mocks");
+      await loadBootstrap(); // the Overview checkpoint radar reads these counters
+    } catch { /* client toasts */ }
+    mockBusy.value = false;
+  };
+  const filled = String(form.value.rwScore) !== "" && String(form.value.mathScore) !== "";
+  const selected = mocks.find((m: any) => String(m.id) === form.value.id);
+  return html`<${Card}><div class="spread"><div><span class="kicker">Score entry</span><h3>Record a checkpoint score</h3></div>
+      ${selected?.source === "simulation" ? html`<${Badge} variant="warning">non-adaptive simulation</${Badge}>` : null}</div>
+    <p class="small muted">Official checkpoints are Bluebook; paper tests and Question Bank sessions are labeled as such. Section simulations are practice, not official — they are always labeled non-adaptive.</p>
+    <div class="grid-3" style=${"margin-top:10px"}>
+      <${Select} options=${mocks.map((m: any) => ({ value: String(m.id), label: `Test ${m.id} — Day ${m.planned_day}${m.total_score ? " (scored)" : ""}` }))} value=${form.value.id}
+        onChange=${(e: any) => { const m = mocks.find((x: any) => String(x.id) === e.target.value); form.value = { id: e.target.value, rwScore: m?.rw_score ?? "", mathScore: m?.math_score ?? "", source: m?.source || "bluebook", notes: m?.notes || "" }; }} aria-label="Checkpoint test" />
+      <${Input} type="number" min="200" max="800" placeholder="R&W (200–800)" value=${form.value.rwScore} onInput=${(e: any) => (form.value = { ...form.value, rwScore: e.target.value })} aria-label="R&W score" />
+      <${Input} type="number" min="200" max="800" placeholder="Math (200–800)" value=${form.value.mathScore} onInput=${(e: any) => (form.value = { ...form.value, mathScore: e.target.value })} aria-label="Math score" />
+      <${Select} options=${sources.map((x: any) => ({ value: x.id, label: x.label }))} value=${form.value.source} onChange=${(e: any) => (form.value = { ...form.value, source: e.target.value })} aria-label="Score source" />
+      <${Input} placeholder="Notes (optional)" value=${form.value.notes} onInput=${(e: any) => (form.value = { ...form.value, notes: e.target.value })} aria-label="Score notes" />
+      <${Button} variant="primary" icon="check" loading=${mockBusy.value} disabled=${!filled} onClick=${save}>${selected?.total_score ? "Replace score" : "Record score"}</${Button}>
+    </div>
+  <//>`;
+}
+
 export function MocksPage() {
   const s = cachedSignal("analytics-mocks", async (sg: any) => {
     const [mocks, ielts] = await Promise.all([apiGet("/api/analytics/mocks"), apiGet("/api/ielts/progress")]);
@@ -60,14 +104,18 @@ export function MocksPage() {
   });
   if (s.value.loading) return Skeleton({ lines: 6 });
   const mocks = s.value.data.mocks.mocks;
+  const sources = s.value.data.mocks.sources || [];
   const ielts = s.value.data.ielts;
+  const sourceLabel = (idv: string) => (sources.find((x: any) => x.id === idv)?.label as string) || idv || "—";
   return html`<div class="stack" style=${"gap:24px"}>
     <nav class="crumbs"><a href="/analytics">Analytics</a><span class="sep">/</span><span>Mocks & assessments</span></nav>
     <div class="page-head"><div><span class="kicker">Official checkpoints</span><h1 style=${"font-size:24px"}>Mock results</h1></div></div>
+    <${MockScoreForm} mocks=${mocks} sources=${sources} />
     <${Card}><div class="spread"><div><span class="kicker">SAT scale</span><h3>Bluebook practice tests</h3></div><${Badge} variant="accent">Sections 200–800</${Badge}></div>
-      <div class="table-wrap" style=${"margin-top:8px"}><table class="data"><thead><tr><th>Test</th><th>Planned day</th><th>R&W</th><th>Math</th><th>Total</th><th>Submitted</th></tr></thead><tbody>
+      <div class="table-wrap" style=${"margin-top:8px"}><table class="data"><thead><tr><th>Test</th><th>Planned day</th><th>R&W</th><th>Math</th><th>Total</th><th>Source</th><th>Submitted</th></tr></thead><tbody>
         ${mocks.map((m: any) => html`<tr><td>${m.id === 1 ? "Bluebook 1" : "Bluebook 2"}</td><td>Day ${m.planned_day} (${fmtDate(m.test_date)})</td>
-          <td class="num">${nz(m.rw_score, "—")}</td><td class="num">${nz(m.math_score, "—")}</td><td class="num">${nz(m.total_score, "—")}</td><td class="xs">${m.submitted_at ? fmtDate(m.submitted_at) : "—"}</td></tr>`)}
+          <td class="num">${nz(m.rw_score, "—")}</td><td class="num">${nz(m.math_score, "—")}</td><td class="num">${nz(m.total_score, "—")}</td>
+          <td class="xs">${m.total_score ? sourceLabel(m.source) : "—"}</td><td class="xs">${m.submitted_at ? fmtDate(m.submitted_at) : "—"}</td></tr>`)}
       </tbody></table></div>
     <//>
     <${Card}><div class="spread"><div><span class="kicker">IELTS scale</span><h3>Assessment bands</h3></div><${Badge} variant="accent">0–9 half bands</${Badge}></div>

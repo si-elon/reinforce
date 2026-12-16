@@ -1,9 +1,16 @@
 // Plan engine: campaign days/tasks/current-day/campaign configuration.
 // The fixed 19-day calendar semantics are preserved byte-for-byte; only the
 // start-date constant becomes data (campaign.start_date).
+import { readFileSync } from "node:fs";
 import { now } from "../http/respond.ts";
 
 const START_DATE_DEFAULT = "2026-12-12";
+
+// Version single-source (ULT-001): package.json is the only place the version
+// is written. The client bundle gets the same value injected at build time
+// (scripts/build.ts), so bootstrap, Settings About, and the AppShell footer
+// always agree. Read once at boot; the file does not change at runtime.
+export const APP_VERSION: string = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 export const currentDay = (db: any): number => {
   const row = db.prepare("SELECT start_date FROM campaign WHERE id=1").get() as any;
@@ -53,7 +60,7 @@ export const counters = (db: any) => {
   const masteryCounts = db.prepare("SELECT status, COUNT(*) AS count FROM mastery GROUP BY status").all() as any[];
   const vocabDue = db.prepare("SELECT COUNT(*) AS count FROM vocabulary WHERE next_review IS NOT NULL AND next_review<=?").get(now()) as any;
   const dueTopics = db.prepare("SELECT COUNT(*) AS count FROM revision_queue WHERE next_due<=?").get(now()) as any;
-  const mocks = db.prepare("SELECT id,planned_day,test_date,rw_score,math_score,total_score,submitted_at FROM mock_tests ORDER BY id").all() as any[];
+  const mocks = db.prepare("SELECT id,planned_day,test_date,rw_score,math_score,total_score,kind,source,submitted_at FROM mock_tests ORDER BY id").all() as any[];
   const dayTask = (day: number) => db.prepare("SELECT COUNT(*) AS n, SUM(completed) AS c FROM tasks WHERE day_num=? AND active=1").get(day) as any;
   return {
     tasks: { total: Number(taskCounts?.total || 0), completed: Number(taskCounts?.completed || 0) },
@@ -91,12 +98,16 @@ export const nextAction = (db: any, dayNum?: number) => {
       title: day===1 ? 'Run Day 1 baseline diagnostic' : `Run Day ${day} checkpoint gate`,
       why: day===1 ? 'Baseline is missing; quotas and trajectory cannot be honest without it.' : 'Protected checkpoint is due; scheduler blocks normal progression until recorded.',
       durationMin: day===1 ? 134 : 134, quota: { items: 98 }, successCriteria: ['Complete timed full diagnostic/checkpoint','Record total/RW/Math and source','Log misses into error loop'],
-      route: day===1 ? '/mocks' : '/analytics/mocks', inputs: { day }, blocked: true,
+      route: '/analytics/mocks', inputs: { day }, blocked: true,
       fallback: { title: 'Section simulation (non-adaptive)', route: '/practice/exam', why: 'Use only if Bluebook full test unavailable; label as non-adaptive simulation.' }
     };
   }
   if (openTribunal > 0) {
-    return { day, kind:'tribunal', blockId:`tribunal-day-${day}`, title:'Clear tribunal queue', why:`${openTribunal} open tribunal item(s) need cause/correction/re-quiz before new volume.`, durationMin:30, quota:{ items: Math.min(10, openTribunal) }, successCriteria:['Record cause + correction rule','Re-quiz missed items','Close only after 2 clean hard solves on 2 rungs'], route:'/review/errors', inputs:{ openTribunal } };
+    // ULT-005: emit only registry routes (invariant I-1). The dedicated
+    // deviation-review surface (/review/deviations) lands with the S3
+    // correction loop (ULT-015); until then the tribunal branch points at
+    // the mistake library, flagged as an interim surface.
+    return { day, kind:'tribunal', blockId:`tribunal-day-${day}`, title:'Clear tribunal queue', why:`${openTribunal} open tribunal item(s) need cause/correction/re-quiz before new volume. Interim surface: the mistake library stands in until the dedicated deviation review ships.`, durationMin:30, quota:{ items: Math.min(10, openTribunal) }, successCriteria:['Record cause + correction rule','Re-quiz missed items','Close only after 2 clean hard solves on 2 rungs'], route:'/revision/mistakes', inputs:{ openTribunal } };
   }
   if (dueTopics + vocabDue > 0) {
     return { day, kind:'review', blockId:`review-day-${day}`, title:'Clear due reviews (SRS)', why:`${dueTopics} topic reviews and ${vocabDue} vocab items are due.`, durationMin:30, quota:{ items: dueTopics + vocabDue }, successCriteria:['Complete due reviews first','Log misses as error events'], route:vocabDue>0 ? '/revision/vocabulary?due=true' : '/revision', inputs:{ dueTopics, vocabDue } };
@@ -125,6 +136,6 @@ export const bootstrap = (db: any) => {
       route: state.last_route, day: Number(state.selected_day), anchor: state.last_anchor,
       openSessions,
     },
-    app: { version: "2.1.2", packVersions: Object.fromEntries((db.prepare("SELECT pack_id, version FROM content_packs").all() as any[]).map((p) => [p.pack_id, p.version])) },
+    app: { version: APP_VERSION, packVersions: Object.fromEntries((db.prepare("SELECT pack_id, version FROM content_packs").all() as any[]).map((p) => [p.pack_id, p.version])) },
   };
 };

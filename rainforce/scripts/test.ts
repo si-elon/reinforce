@@ -6,13 +6,18 @@
 // and the v3->v5 migration fixture with pre-upgrade backup.
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { Database } from "bun:sqlite";
 import { resolveLegacyPath, LEGACY_REDIRECTS } from "../src/shared/redirects.ts";
+import { ROUTES } from "../src/shared/routes.ts";
 import { nextVocabState, nextTopicInterval } from "../src/shared/srs.ts";
 
+// Version single-source (ULT-001): package.json is the only place the version
+// is written; the server bootstrap and the client bundle must both carry it.
+const pkg=JSON.parse(readFileSync(join(import.meta.dir,'..','package.json'),'utf8'));
 const temp=await mkdtemp(join(tmpdir(),'satcc-test-'));
 const port=4197;
 const env={...process.env,HOME:temp,XDG_DATA_HOME:join(temp,'.local','share'),RAINFORCE_DB_PATH:join(temp,'rainforce.sqlite'),PORT:String(port)};
@@ -80,6 +85,21 @@ try {
     assert.equal(resolveLegacyPath('/plan'),null,'unchanged routes are not redirected');
   }
 
+  // ------------------------------------------- unified route registry units
+  {
+    // ULT-001 (invariant I-1): one registry export, well-formed, and the
+    // routes the UI actually links to (e.g. the sidebar's /sat) are in it.
+    const seen=new Set<string>();
+    for(const r of ROUTES){
+      assert.ok(r.path.startsWith('/'),`registry path ${r.path} is absolute`);
+      assert.ok(!r.path.includes('?')&&!r.path.includes('#'),`registry path ${r.path} carries no query/fragment`);
+      assert.ok(!seen.has(r.path),`registry path ${r.path} is unique`);
+      seen.add(r.path);
+    }
+    assert.ok(seen.has('/sat'),'the SAT workspace route the sidebar links to is registered');
+    assert.ok(seen.has('/revision/mistakes'),'the mistake library route (ULT-005 tribunal target) is registered');
+  }
+
   start();
   const health=await wait();
   assert.equal(health.ok,true);assert.equal(health.runtime,"bun");assert.equal(health.topicCount,26);assert.equal(health.vocabularyCount,380);
@@ -93,6 +113,7 @@ try {
   assert.ok(boot.counters&&typeof boot.counters.attempts.total==='number');
   assert.ok(boot.resume&&Array.isArray(boot.resume.openSessions));
   assert.equal(boot.state.selected_day,2,'the elapsed first day is not selected on fresh launch');
+  assert.equal(boot.app.version,pkg.version,'bootstrap version is single-sourced from package.json (ULT-001)');
   const counters=(await req('/api/counters')).data;
   assert.equal(counters.attempts.total,0);
 
@@ -239,6 +260,39 @@ try {
     assert.ok(exFinish.data.summary.timing&&typeof exFinish.data.summary.timing.withinWindow==='boolean','timing verdict is server-authoritative');
   }
 
+  // ------------------------------- honest timing (ULT-004): measured windows
+  {
+    // The client announces the displayed question (an event, never a
+    // duration); the server stamps it and measures shown -> submitted.
+    const s=await req('/api/practice/sessions','POST',{mode:'learning',filters:{subject:'Math'},size:2});
+    assert.equal(s.status,201);
+    const sid=s.data.sessionId;
+    const q1=s.data.questions[0];
+    const shown=await req(`/api/practice/sessions/${sid}/shown`,'POST',{questionId:q1.id});
+    assert.equal(shown.status,200,'the client can announce the displayed question');
+    const shownOutside=await req(`/api/practice/sessions/${sid}/shown`,'POST',{questionId:'no-such-question'});
+    assert.equal(shownOutside.status,400,'shown beacons for questions outside the session are rejected');
+    await new Promise(r=>setTimeout(r,120));
+    const a=await req(`/api/practice/sessions/${sid}/attempt`,'POST',{questionId:q1.id,selectedAnswer:'0',mode:'learning',timeMs:99999});
+    assert.equal(a.status,200);
+    const resumed=(await req(`/api/practice/sessions/${sid}`)).data;
+    const stored=Number(resumed.answered[0].time_ms);
+    assert.notEqual(stored,99999,'client-sent timeMs is never stored');
+    assert.ok(stored>=60,`the window is measured from the shown beacon (got ${stored} ms)`);
+    assert.ok(stored<10000,'measured window stays truthful for a local round-trip');
+    await req(`/api/practice/sessions/${sid}/finish`,'POST');
+    // Standalone attempts have no server-observed show event: recorded as
+    // unmeasured (0), never as a client-claimed duration.
+    const soloQ=(await req('/api/questions?subject=Math&limit=1')).data.questions[0];
+    const solo=await req('/api/practice/attempt','POST',{questionId:soloQ.id,selectedAnswer:'0',mode:'learning',timeMs:12000});
+    assert.equal(solo.status,200);
+    const hist=(await req('/api/analytics/history?pageSize=100')).data;
+    assert.equal(hist.items[0].timeMs,0,'standalone attempts record unmeasured (0), not the client value');
+    const measuredPace=(await req('/api/analytics/pace')).data;
+    assert.ok(measuredPace.n>=1,'pace analytics count measured attempts');
+    assert.ok(measuredPace.byMode.learning.n>=1,'pace by-mode reflects the measured learning attempt');
+  }
+
   // ------------------------------------------------------------ revision + SRS
   {
     const revision=await req(`/api/revision/${spr.topic_id}`,'POST',{rating:'known'});
@@ -292,7 +346,9 @@ try {
     const weakness=(await req('/api/analytics/weakness')).data;
     assert.ok(Array.isArray(weakness.weakness));
     const pace=(await req('/api/analytics/pace')).data;
-    assert.ok(pace.n>=3);
+    // ULT-004: pace counts only server-measured spans now; client-sent timeMs
+    // no longer feeds it (the measured-attempt block above guarantees n>=1).
+    assert.ok(pace.n>=1&&pace.distribution&&pace.byMode.learning,'pace reflects measured spans');
     const history=(await req('/api/analytics/history?pageSize=5')).data;
     assert.equal(history.items.length,5);assert.ok(history.total>=3);
     const mocksData=(await req('/api/analytics/mocks')).data;
@@ -310,6 +366,57 @@ try {
   assert.equal(startDate.status,200);assert.equal(startDate.data.campaignStart,'2026-12-12');
   const badStart=await req('/api/settings','PATCH',{startDate:'not-a-date'});
   assert.equal(badStart.status,400);
+
+  // ------------------------- ULT-003: source-labeled gate score entry (F-mock-entry front door)
+  const mockSim=await req('/api/mock','POST',{id:2,rwScore:640,mathScore:660,source:'simulation',notes:'Section simulation dress rehearsal'});
+  assert.equal(mockSim.status,200);
+  assert.equal(mockSim.data.mock.source,'simulation');
+  assert.equal(mockSim.data.mock.kind,'simulation','section simulations are labeled non-adaptive in kind');
+  assert.equal(mockSim.data.mock.total_score,1300);
+  const mockBadSource=await req('/api/mock','POST',{id:1,rwScore:600,mathScore:620,source:'facebook'});
+  assert.equal(mockBadSource.status,400,'unknown score sources are rejected');
+  const mocksReflect=(await req('/api/analytics/mocks')).data;
+  assert.equal(mocksReflect.mocks.find((m:any)=>m.id===2).source,'simulation','/api/analytics/mocks reflects the recorded source');
+  assert.ok(Array.isArray(mocksReflect.sources)&&mocksReflect.sources.some((s:any)=>s.id==='simulation'),'the source vocabulary is served to the score form');
+  const radarCounters=(await req('/api/counters')).data.mocks;
+  assert.equal(radarCounters.find((m:any)=>m.id===2).total_score,1300,'the Overview checkpoint radar data reflects the score');
+  assert.equal(radarCounters.find((m:any)=>m.id===2).source,'simulation','the radar data carries the score source');
+
+  // ------------------------- ULT-002: baseline capture (NL8) — write, validation, posture, gate
+  const todayIso=new Date().toISOString().slice(0,10);
+  const yesterdayIso=new Date(Date.now()-86400000).toISOString().slice(0,10);
+  const baseDay1Before=(await req('/api/plan/next?day=1')).data;
+  assert.equal(baseDay1Before.kind,'baseline_diagnostic','the day-1 gate fires while the baseline is missing');
+  assert.equal(baseDay1Before.route,'/analytics/mocks','the gate emits a registry route (ULT-005)');
+  const badBase1=await req('/api/campaign/baseline','POST',{total:9999,rw:650,math:650,source:'bluebook',date:yesterdayIso});
+  assert.equal(badBase1.status,400,'out-of-range totals are rejected');
+  const badBase2=await req('/api/campaign/baseline','POST',{total:1310,rw:660,math:651,source:'bluebook',date:yesterdayIso});
+  assert.equal(badBase2.status,400,'sections that do not add up to the total are rejected');
+  const badBase3=await req('/api/campaign/baseline','POST',{total:1310,rw:660,math:650,source:'facebook',date:yesterdayIso});
+  assert.equal(badBase3.status,400,'unknown baseline sources are rejected');
+  const badBase4=await req('/api/campaign/baseline','POST',{total:1310,rw:660,math:650,source:'bluebook',date:'not-a-date'});
+  assert.equal(badBase4.status,400,'malformed test dates are rejected');
+  const badBase5=await req('/api/campaign/baseline','POST',{total:1310,rw:660,math:650,source:'bluebook',date:'2099-01-01'});
+  assert.equal(badBase5.status,400,'future test dates are rejected');
+  const goodBase=await req('/api/campaign/baseline','POST',{total:1310,rw:660,math:650,source:'bluebook',date:yesterdayIso});
+  assert.equal(goodBase.status,200);
+  assert.equal(goodBase.data.baseline.total,1310);
+  assert.ok(goodBase.data.posture&&['realistic','aggressive','very aggressive'].includes(goodBase.data.posture.label),'the posture label is computed');
+  const baseDay1After=(await req('/api/plan/next?day=1')).data;
+  assert.notEqual(baseDay1After.kind,'baseline_diagnostic','the day-1 gate resolves once the baseline is recorded');
+  // Posture bands are deterministic when the deadline is fixed.
+  await req('/api/settings','PATCH',{deadline:new Date(Date.now()+200*86400000).toISOString().slice(0,10)});
+  const postureFar=(await req('/api/campaign/baseline')).data;
+  assert.equal(postureFar.posture.label,'realistic','a 280-point gap spread over ~200 days is realistic');
+  await req('/api/settings','PATCH',{deadline:new Date(Date.now()+2*86400000).toISOString().slice(0,10)});
+  const postureNear=(await req('/api/campaign/baseline')).data;
+  assert.equal(postureNear.posture.label,'very aggressive','a 280-point gap inside 2 days is very aggressive');
+  assert.equal(postureNear.posture.gap,280);
+  // Consolidation: baseline at target.
+  const atTarget=await req('/api/campaign/baseline','POST',{total:1590,rw:790,math:800,source:'simulation',date:todayIso});
+  assert.equal(atTarget.data.posture.label,'realistic');
+  assert.ok(atTarget.data.posture.gap<=0,'baseline at target consolidates');
+  await req('/api/settings','PATCH',{deadline:'2026-12-31'});
 
   // ------------------------------------------------------------- IELTS CRUD
   const listening=await req('/api/ielts/assessments','POST',{assessmentDate:'2026-12-14',type:'listening',title:'Cambridge Listening practice',provider:'Cambridge IELTS',resourceUrl:'https://www.cambridgeenglish.org/exams-and-tests/ielts/preparation/',bookEdition:'Cambridge IELTS 18',testNumber:'2',sectionPart:'Listening Section 3',sourceRef:'Practice reference',completionState:'completed',durationMin:30,scores:[{component:'listening',band:7.5,rawCorrect:35,rawTotal:40}]});
@@ -355,6 +462,9 @@ try {
   const appAsset=await (await fetch(`${base}/assets/app.js`)).text();
   assert.ok(appAsset.length>1000,'a bundled client asset exists');
   assert.match(appAsset,/Rainforce/,'the bundle references the application');
+  // ULT-001: the build injects the package version; no fallback string ships.
+  assert.ok(appAsset.includes(pkg.version),'the client bundle carries the injected package version');
+  assert.ok(!appAsset.includes(`||"${pkg.version}"`),'the bundle has no version fallback string');
   const styleAsset=await (await fetch(`${base}/assets/styles.css`)).text();
   assert.match(styleAsset,/--navy|--canvas/,'stylesheet is token-driven');
   const serviceWorker=await (await fetch(`${base}/sw.js`)).text();
@@ -557,7 +667,7 @@ try {
   assert.equal(restartedV2.prepare("SELECT COUNT(*) AS n FROM schema_migrations WHERE version=4").get().n,1,'v4 migration remains idempotent on a v2 upgrade restart');
   restartedV2.close();
 
-  console.log('\nPASS: 2.0 gates (slim bootstrap <=25KB, zero-write steady-state boot, v3->v4 migration with pre-upgrade backup, server-authoritative exam timing, SRS v2, FTS search, mistake library, backup v3 with v1/v2 imports, legacy redirects) and the 1.2.2 behavioral contract (fixed 19-day calendar, protected checkpoints, IELTS CRUD + validation, separate score scales, restart persistence, deep routes, reset).');
+  console.log('\nPASS: 2.0 gates (slim bootstrap <=25KB, zero-write steady-state boot, v3->v4 migration with pre-upgrade backup, server-authoritative exam timing, SRS v2, FTS search, mistake library, backup v3 with v1/v2 imports, legacy redirects) and the 1.2.2 behavioral contract (fixed 19-day calendar, protected checkpoints, IELTS CRUD + validation, separate score scales, restart persistence, deep routes, reset). ULTRA S0: version single-source, unified route registry, baseline capture (NL8) with posture, source-labeled mock entry (F-mock-entry front door), honest timing (measured windows), registry-only emitter routes.');
 } catch(error) {
   console.error('\nFAIL:',error);process.exitCode=1;
 } finally {

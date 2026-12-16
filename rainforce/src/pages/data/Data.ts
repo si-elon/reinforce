@@ -8,6 +8,7 @@ import { Card, Button, Badge, Icon, Input, Field, Select, Switch, Dialog, Skelet
 import { apiGet, apiPost, download } from "../../api/client.ts";
 import { toast } from "../../ui/index.ts";
 import { boot, setTheme, loadBootstrap, markSaving, markSaved, markFailed } from "../../state/store.ts";
+import { APP_VERSION } from "../../shared/version.ts";
 import { fmtDate, cachedSignal, refreshKey } from "../../lib/hooks.ts";
 
 const preview = signal<any>(null);
@@ -132,6 +133,54 @@ export function ResourcesPage() {
   </div>`;
 }
 
+// ULT-002 (NL8): baseline capture — the honest starting point. The form posts
+// to /api/campaign/baseline (server-validated; nonsense rejected); the posture
+// label is computed server-side from gap/day. The reported test date is
+// labeled self-reported (invariant I-11).
+const baselineForm = signal<any>(null);
+function BaselineCard() {
+  const s = cachedSignal("campaign-baseline", async (sg: any) => { sg.value = { loading: false, data: await apiGet("/api/campaign/baseline") }; });
+  if (s.value.loading) return Skeleton({ lines: 4 });
+  if (s.value.error) return EmptyState({ title: "Baseline unavailable", body: s.value.error });
+  const d = s.value.data;
+  const b = d.baseline;
+  if (baselineForm.value === null || baselineForm.value._b !== d) {
+    baselineForm.value = {
+      total: b?.total ?? "", rw: b?.rw ?? "", math: b?.math ?? "",
+      source: b?.source || "bluebook", date: b?.at || new Date().toISOString().slice(0, 10), _b: d,
+    };
+  }
+  const form = baselineForm;
+  const save = async () => {
+    markSaving();
+    const res = await fetch("/api/campaign/baseline", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ total: Number(form.value.total), rw: Number(form.value.rw), math: Number(form.value.math), source: form.value.source, date: form.value.date }) });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) { markSaved(); toast("Baseline recorded"); refreshKey("campaign-baseline"); await loadBootstrap(); }
+    else { markFailed(); toast((data as any).error || "Invalid baseline", "err"); }
+  };
+  const sumValid = Number(form.value?.rw || 0) + Number(form.value?.math || 0) === Number(form.value?.total || 0);
+  const sourceLabel = (idv: string) => ((d.sources || []).find((x: any) => x.id === idv)?.label as string) || idv;
+  const postureVariant = d.posture?.label === "realistic" ? "success" : d.posture?.label === "aggressive" ? "warning" : "danger";
+  return html`<${Card}><span class="kicker">Baseline · NL8</span><h3>Day-1 diagnostic</h3>
+    <p class="small muted">The honest starting point: quotas and trajectory calibrate from it. Record the full-length diagnostic (or the timed simulation fallback, labeled non-adaptive). The date is what you report taking the test — not independently verified.</p>
+    ${b ? html`<div class="row" style=${"gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center"}>
+      <${Badge} variant="accent">${b.total} · ${b.rw}R + ${b.math}M<//>
+      <span class="small muted">${sourceLabel(b.source)} · ${b.at || "date unknown"}</span>
+      ${d.posture ? html`<${Badge} variant=${postureVariant}>posture: ${d.posture.label}<//>` : null}
+    </div>
+    ${d.posture ? html`<div class="xs muted" style=${"margin-top:6px"}>Gap ${d.posture.gap} points over ${d.posture.daysLeft} day${d.posture.daysLeft === 1 ? "" : "s"} ≈ ${d.posture.gapPerDay}/day.${d.posture.note ? " " + d.posture.note : ""}</div>` : null}`
+    : html`<div class="banner info" style=${"margin-top:8px"}>${Icon({ name: "info", size: 16 })} No baseline yet — the Day-1 gate stays locked until one is recorded.</div>`}
+    <div class="grid-3" style=${"margin-top:10px"}>
+      <${Field} label="Total (400–1600)"><${Input} type="number" value=${form.value?.total} onInput=${(e: any) => (form.value = { ...form.value, total: e.target.value })} aria-label="Baseline total" /><//>
+      <${Field} label="R&W (200–800)" error=${sumValid ? undefined : "Section scores must add up to the total."}><${Input} type="number" value=${form.value?.rw} onInput=${(e: any) => (form.value = { ...form.value, rw: e.target.value })} aria-label="Baseline R&W" /><//>
+      <${Field} label="Math (200–800)"><${Input} type="number" value=${form.value?.math} onInput=${(e: any) => (form.value = { ...form.value, math: e.target.value })} aria-label="Baseline Math" /><//>
+      <${Field} label="Source"><${Select} options=${(d.sources || []).map((x: any) => ({ value: x.id, label: x.label }))} value=${form.value?.source} onChange=${(e: any) => (form.value = { ...form.value, source: e.target.value })} aria-label="Baseline source" /><//>
+      <${Field} label="Test date (self-reported)"><${Input} type="date" value=${form.value?.date} onInput=${(e: any) => (form.value = { ...form.value, date: e.target.value })} aria-label="Baseline test date" /><//>
+    </div>
+    <${Button} variant="primary" icon="check" disabled=${!sumValid} onClick=${save}>${b ? "Update baseline" : "Record baseline"}<//>
+  <//>`;
+}
+
 const settingsForm = signal<any>(null);
 export function SettingsPage() {
   if (settingsForm.value === null || settingsForm.value._b !== boot.value) settingsForm.value = { ...boot.value?.settings, _b: boot.value };
@@ -162,6 +211,7 @@ export function SettingsPage() {
       </div>
       <${Button} variant="primary" icon="check" disabled=${!sumValid} onClick=${save}>Save targets<//>
     <//>
+    <${BaselineCard} />
     <${Card}><span class="kicker">Campaign calendar</span><h3>Start date</h3>
       <p class="small muted">Day 1 of the 19-day arc. Changing it shifts the current-day mapping; study records are untouched.</p>
       <${StartDateControl} />
@@ -169,7 +219,7 @@ export function SettingsPage() {
     <${Card}><span class="kicker">Appearance</span><h3>Theme</h3>
       <div class="row" style=${"margin-top:10px"}>${(["system", "light", "dark"] as const).map((mode) => Button({ variant: b?.settings?.theme === mode ? "primary" : "ghost", children: mode, onClick: () => setTheme(mode) }))}</div>
     <//>
-    <${Card}><span class="kicker">About</span><h3>Rainforce ${(b?.app?.version as string) || "2.1.2"}</h3>
+    <${Card}><span class="kicker">About</span><h3>Rainforce ${APP_VERSION}</h3>
       <div class="stack xs muted" style=${"gap:4px;margin-top:8px"}>
         <div>Local-first: binds 127.0.0.1 only; no cloud, no telemetry.</div>
         <div>Database: ${b ? (b.settings ? "rainforce.sqlite (schema v5)" : "") : ""}</div>

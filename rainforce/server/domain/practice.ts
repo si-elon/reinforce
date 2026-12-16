@@ -33,7 +33,14 @@ export const questionsList = (db: any, url: URL) => {
 // The shared attempt-recording path: validation, correctness, mastery update,
 // revision enrollment. Returns the verdict response pieces; session vs.
 // standalone endpoints only differ in envelope.
-export const recordAttempt = (db: any, body: any) => {
+//
+// Honest timing (ULT-004, invariant I-3): `measuredMs` is a server-computed
+// window (question shown -> submitted) supplied by the session layer. The
+// request body's `timeMs` field is never read — a client-claimed duration is
+// unrepresentable on the write path. Standalone attempts without a
+// server-observed window record 0 (unmeasured), which pace analytics exclude
+// instead of treating a fabricated constant as real.
+export const recordAttempt = (db: any, body: any, measuredMs?: number) => {
   const question = db.prepare("SELECT * FROM questions WHERE id=?").get(String(body.questionId || "")) as any;
   if (!question) return { error: "Question not found.", status: 404 as const } as const;
   const selected = String(body.selectedAnswer ?? "").trim();
@@ -43,7 +50,7 @@ export const recordAttempt = (db: any, body: any) => {
   const entered = parseNumericAnswer(selected);
   const correct = isSpr ? (entered !== null && Math.abs(entered - Number(accepted[0])) < 1e-8) : selected === String(question.answer_index);
   const mode = body.mode === "exam" ? "exam" : "learning";
-  const timeMs = Math.max(0, Math.min(3600000, Number(body.timeMs) || 0));
+  const timeMs = measuredMs === undefined ? 0 : Math.max(0, Math.min(3600000, Math.round(measuredMs)));
   const confidence = ["sure", "unsure", "guess", null].includes(body.confidence) ? body.confidence : null;
   db.prepare("INSERT INTO attempts(question_id,topic_id,selected_answer,correct,mode,time_ms,confidence,created_at) VALUES(?,?,?,?,?,?,?,?)")
     .run(question.id, question.topic_id, selected, correct ? 1 : 0, mode, timeMs, confidence, now());

@@ -91,6 +91,27 @@ export const getSession = (db: any, id: number) => {
   } as const;
 };
 
+// Server-observed "question shown" events (ULT-004, invariant I-3). The
+// client reports that it is displaying a question — an event, never a
+// duration — and the server stamps it with its own clock. Attempt windows
+// are measured from these stamps; when a question was never announced (or a
+// restart cleared the stamps) the window falls back to the previous answer
+// or the session start, which is still server-measured. Process-local by
+// design: the fallback keeps timing honest across restarts.
+const shownAt = new Map<string, number>();
+const shownKey = (id: number, questionId: string) => `${id}:${questionId}`;
+
+export const sessionShown = (db: any, id: number, body: any) => {
+  const session = db.prepare("SELECT * FROM practice_sessions WHERE id=?").get(id) as any;
+  if (!session) return { error: "Practice session not found.", status: 404 as const } as const;
+  const questionId = String(body.questionId || "");
+  const ids: string[] = JSON.parse(session.question_ids_json);
+  if (!ids.includes(questionId)) return { error: "Question is not part of this session.", status: 400 as const } as const;
+  if (shownAt.size > 5000) shownAt.clear(); // bounded growth
+  shownAt.set(shownKey(id, questionId), Date.now());
+  return { ok: true } as const;
+};
+
 export const sessionAttempt = (db: any, id: number, body: any) => {
   const session = db.prepare("SELECT * FROM practice_sessions WHERE id=?").get(id) as any;
   if (!session) return { error: "Practice session not found.", status: 404 as const } as const;
@@ -107,7 +128,18 @@ export const sessionAttempt = (db: any, id: number, body: any) => {
       return { error: "The examination window has ended. Submit the module to see your results.", status: 409 as const } as const;
     }
   }
-  const verdict = recordAttempt(db, { ...body, mode: session.mode === "exam" ? "exam" : "learning" });
+  // ULT-004: measure the attempt window server-side (shown -> submitted).
+  // Any timeMs in the request body is ignored — the write path has no
+  // client-time field (the timeMs:30000 class is unrepresentable).
+  const shown = shownAt.get(shownKey(id, questionId));
+  let anchor: number | undefined = shown;
+  if (anchor === undefined) {
+    const prev = db.prepare("SELECT answered_at FROM session_attempts WHERE session_id=? ORDER BY id DESC LIMIT 1").get(id) as any;
+    anchor = prev ? new Date(prev.answered_at).getTime() : new Date(session.started_at).getTime();
+  }
+  const measuredMs = Math.max(0, Date.now() - anchor);
+  const verdict = recordAttempt(db, { ...body, mode: session.mode === "exam" ? "exam" : "learning" }, measuredMs);
+  if (!("error" in (verdict as any))) shownAt.delete(shownKey(id, questionId)); // beacon consumed
   if ("error" in (verdict as any)) return verdict as any;
   db.prepare("INSERT INTO session_attempts(session_id,attempt_id,question_id,answered_at) VALUES(?,?,?,?)").run(id, (verdict as any).attemptId, questionId, now());
   db.prepare("UPDATE practice_sessions SET current_index=?,updated_at=? WHERE id=?").run(index + 1, now(), id);
@@ -153,6 +185,7 @@ export const finishSession = (db: any, id: number) => {
     timing,
   };
   db.prepare("UPDATE practice_sessions SET finished_at=?,updated_at=?,exam_state_json=? WHERE id=?").run(now(), now(), session.mode === "exam" && session.exam_state_json ? JSON.stringify({ ...JSON.parse(session.exam_state_json), submittedAt: now() }) : session.exam_state_json, id);
+  for (const key of [...shownAt.keys()]) if (key.startsWith(`${id}:`)) shownAt.delete(key); // session over; drop its beacons
   return { ok: true, summary, questions: perQuestion } as const;
 };
 

@@ -46,34 +46,8 @@ export function resolveLegacyPath(path: string, search = ""): string | null {
   return null;
 }
 
-/** The full 22-route 2.0 IA. */
-export const IA_ROUTES = [
-  { path: "/", title: "Overview", group: "workspace" },
-  { path: "/plan", title: "Plan", group: "workspace" },
-  { path: "/plan/day/:n", title: "Day detail", group: "workspace" },
-  { path: "/sat", title: "SAT Workspace", group: "sat" },
-  { path: "/sat/math", title: "Math", group: "sat" },
-  { path: "/sat/reading-writing", title: "Reading & Writing", group: "sat" },
-  { path: "/sat/topic/:topicId/:page", title: "Topic lesson", group: "sat" },
-  { path: "/sat/desmos", title: "Desmos mini-course", group: "sat" },
-  { path: "/sat/desmos/:id", title: "Desmos lesson", group: "sat" },
-  { path: "/sat/progress", title: "SAT progress", group: "sat" },
-  { path: "/ielts", title: "IELTS Workspace", group: "ielts" },
-  { path: "/ielts/:module", title: "IELTS module", group: "ielts" },
-  { path: "/ielts/mission/:day", title: "IELTS mission", group: "ielts" },
-  { path: "/ielts/assessments", title: "Assessments", group: "ielts" },
-  { path: "/ielts/progress", title: "IELTS progress", group: "ielts" },
-  { path: "/practice", title: "Practice", group: "shared" },
-  { path: "/practice/session/:id", title: "Session runner", group: "shared" },
-  { path: "/practice/exam", title: "Examination center", group: "shared" },
-  { path: "/revision", title: "Revision", group: "shared" },
-  { path: "/revision/vocabulary", title: "Vocabulary deck", group: "shared" },
-  { path: "/revision/mistakes", title: "Mistake library", group: "shared" },
-  { path: "/analytics", title: "Analytics", group: "shared" },
-  { path: "/analytics/mocks", title: "Mocks & assessments", group: "shared" },
-  { path: "/analytics/history", title: "Attempt history", group: "shared" },
-  { path: "/resources", title: "Resources", group: "shared" },
-  { path: "/data", title: "Data", group: "system" },
-  { path: "/data/inspect", title: "Data inspection", group: "system" },
-  { path: "/settings", title: "Settings", group: "system" },
-] as const;
+// The live route table lives in src/shared/routes.ts (the single registry
+// export; invariant I-1). The IA_ROUTES list that used to live here drifted
+// from the actual router registrations and was removed in the S0 slice
+// (ULT-001): redirects resolve into registry paths, and scripts/
+// consistency-check.ts diffs emitter output against the registry.
