@@ -12,7 +12,7 @@ Canonical file: `task_plan.md`. Contradiction precedence: task_plan.md → STATE
 | P3 Rival review | COMPLETE 2026-12-16 | rival_review.md: rival understood; 10 wrong/never-asked items; 5 beat-points (B1-B5) |
 | P4 Track B concepts | COMPLETE 2026-12-16 | concepts.md: Kernel / Contract / Instrument stress-tested; selected The Contract (synthesis with evidence log + daily mark); 3 structural differences documented |
 | P5 Challenge sweep | COMPLETE 2026-12-16 | challenge_sweep.md: ~120 named items swept; 0 kept "because it exists" |
-| P6 Ultimate design | COMPLETE 2026-12-16 | task_plan.md + data_model.md + ui_spec.md; version 3.0.0 (major — re-conception); 4 labeled 10x moves; 12 invariants + 21 failure modes; every module one owner; every loop closure criterion |
+| P6 Ultimate design | COMPLETE 2026-12-16 | task_plan.md + data_model.md + ui_spec.md; version 2.1.2 (patch from base 2.1.1 — captain selection 2026-12-16); 4 labeled 10x moves; 12 invariants + 21 failure modes; every module one owner; every loop closure criterion |
 | P7 Migration & safety | COMPLETE 2026-12-16 | data_model.md §2–4: M0–M4 phases, zero destructive paths, preservation proofs per phase, backup v5 |
 | P8 Roadmap | COMPLETE 2026-12-16 | implementation_roadmap.md: ULT-001…023, critical path, loop/invariant mappings (§8), B1–B8 superseded (§7), out-of-scope backlog (§9) |
 | P9 Quality gates + report | COMPLETE 2026-12-16 | rubric 39/40 no zeros (progress.md); consistency script 14/14 PASS; structural diff 6/7 axes; package consistent; STATE.md marked complete |
@@ -54,7 +54,7 @@ IN PROGRESS — see paradigms.md. Lenses: game design, aviation HRO, trading-des
 
 ## Canonical decisions
 
-See decisions.md (D-ULTRA-1…17). Headlines: re-anchor-forward campaign frame (captain-confirm), stack stays Bun/TS/SQLite/Preact (authority exercised, not inherited), The Contract selected (3 structural differences), version 3.0.0, light accent #3565c0 (WCAG fix), tribunal→deviation-review vocabulary, satisfiable proven rule (I-9), computed vocabulary quota, evidence insert-only, S0 before Dec 19. Open: Q-A1…A6 captain-held facts; Q-D1/Q-D2 confirmations.
+See decisions.md (D-ULTRA-1…17). Headlines: re-anchor-forward campaign frame (captain-confirm), stack stays Bun/TS/SQLite/Preact (authority exercised, not inherited), The Contract selected (3 structural differences), version 2.1.2, light accent #3565c0 (WCAG fix), tribunal→deviation-review vocabulary, satisfiable proven rule (I-9), computed vocabulary quota, evidence insert-only, S0 before Dec 19. Open: Q-A1…A6 captain-held facts; Q-D1/Q-D2 confirmations.
 
 ## Open questions
 

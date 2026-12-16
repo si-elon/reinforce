@@ -126,7 +126,7 @@ Version bump: `applyV6` in migrations.ts, following the proven v4/v5 pattern (gu
 
 - **Export:** `schemaVersion: 5` — one version label, single source (F20 fixed): the export writes `schemaVersion:5` and nothing else version-shaped; `payload.schema.version` duplication removed. Includes all v1–v5 tables plus `evidence`, `policy_entries`, `day_plan_snapshots` (evidence excluded only if a future size policy demands it — not now; the stream is small for one learner).
 - **Import:** accepts v1–v5. v1/v2 leave v3+ tables at defaults (existing behavior, tested). v3/v4/v5 restore the superset including evidence and snapshots. Restore remains replace-semantics with the preview dialog (Data page) — the preview now shows evidence row count and snapshot count so the learner sees what is being replaced.
-- **Pre-upgrade backup:** the v4 mechanism (WAL checkpoint → copy → `integrity_check` → refuse-on-failure) is reused for v6 under a versioned name (`rainforce.sqlite.pre-3.0.bak`); the existing `.pre-2.0.bak` is never touched or deleted.
+- **Pre-upgrade backup:** the v4 mechanism (WAL checkpoint → copy → `integrity_check` → refuse-on-failure) is reused for v6 under a versioned name (`rainforce.sqlite.pre-2.1.2.bak`); the existing `.pre-2.0.bak` is never touched or deleted.
 - **Reset:** scope extended to the new user tables (`evidence`, `day_plan_snapshots`, the seven v5 user tables) inside the same typed-confirmation transaction; content tables and policy stay.
 - **Restore proof:** round-trip fixture per backup version (export → wipe → import → counts + integrity + spot rows), extending the existing v1/v2/v3 fixtures in test.ts.
 

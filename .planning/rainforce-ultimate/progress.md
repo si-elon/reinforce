@@ -9,7 +9,7 @@
 | P3 Rival review | COMPLETE | rival_review.md (rival understood; 5 beat-points) |
 | P4 Track B conception | COMPLETE | concepts.md (3 concepts, stress test, selection + trade-offs) |
 | P5 Challenge sweep | COMPLETE | challenge_sweep.md (~120 items, zero kept "because it exists") |
-| P6 Ultimate design | COMPLETE | task_plan.md + data_model.md + ui_spec.md (version 3.0.0 decided; 4 labeled 10x moves) |
+| P6 Ultimate design | COMPLETE | task_plan.md + data_model.md + ui_spec.md (version 2.1.2 decided — captain-corrected from 3.0.0 on 2026-12-16; 4 labeled 10x moves) |
 | P7 Migration & safety | COMPLETE | data_model.md §2–4 (M0–M4, zero destructive paths, preservation proofs) |
 | P8 Roadmap | COMPLETE | implementation_roadmap.md (ULT-001…023, critical path, loop/invariant mappings, B1–B8 superseded) |
 | P9 Quality gates + report | COMPLETE | this file; rubric below; consistency script output recorded; final report filed |
@@ -20,7 +20,7 @@
 
 ## The concept (one line)
 
-Rainforce 3.0 "Mission Control": a campaign operating system where the plan is computed from evidence, one surface routes the learner, gates block, deviations are blameless reports with exit rules, stopping is a button, and the system marks its own book daily — built in slices so the learner's remaining 15 days run on it.
+Rainforce 2.1.2 "Mission Control": a campaign operating system where the plan is computed from evidence, one surface routes the learner, gates block, deviations are blameless reports with exit rules, stopping is a button, and the system marks its own book daily — built in slices so the learner's remaining 15 days run on it.
 
 ## 10x moves (≥3 required; 4 delivered)
 

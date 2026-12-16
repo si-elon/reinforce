@@ -26,11 +26,11 @@ Format per decision: context → options → selection → rationale → evidenc
 - **Rationale:** Each question maps to a census defect class or a prime directive (D5/D7/honesty); a screen failing any is reworked or removed.
 - **Confidence:** high (as an operationalization); it is a design decision, labeled as such.
 
-### D-ULTRA-4 — Target version 3.0.0 (major)
-- **Context:** Current 2.1.1 (verified). Master prompt: semver by ambition — patch for data/fix-level, minor for feature builds, major for re-conceptions.
-- **Selection:** 3.0.0.
-- **Rationale:** The design is a re-conception in kind (computed plan as source of truth, one-surface interaction inversion, evidence-first data model — task_plan §12 labels three 10x moves). Data compatibility is preserved by additive migration, so "major" marks the product's kind-change, not destruction.
-- **Confidence:** high.
+### D-ULTRA-4 — Target version 2.1.2 (patch from 2.1.1; captain-selected)
+- **Context:** Current 2.1.1 (verified). Master prompt: semver by ambition — patch for data/fix-level, minor for feature builds, major for re-conceptions. The prompt's heuristic initially selected 3.0.0 (major, re-conception).
+- **Selection:** 2.1.2.
+- **Rationale:** The captain's explicit version selection (2026-12-16: "it's not three point zero... two come from two point one point one, this is a patch number") supersedes the prompt's ambition heuristic: the next version is a patch increment from base 2.1.1. The re-conception's ambition is carried by the 10x ledger (task_plan §12), not by the version number. Data compatibility is preserved by additive migration either way.
+- **Confidence:** high (captain decision; recorded verbatim in scope).
 
 ### D-ULTRA-5 — Selection: The Contract, synthesized
 - **Context:** Three concepts generated (Kernel / Contract / Instrument); gate requires structural difference ≥2.
