@@ -126,12 +126,17 @@ export const importBackup = (db: any, body: any) => {
 };
 
 export const resetProgress = (db: any) => {
-  db.exec("DELETE FROM attempts; DELETE FROM session_attempts; DELETE FROM practice_sessions; DELETE FROM vocabulary_reviews; DELETE FROM revision_queue; DELETE FROM ielts_assessments; DELETE FROM error_events; DELETE FROM tribunal_items; DELETE FROM gate_runs; DELETE FROM block_runs; DELETE FROM daily_logs; DELETE FROM external_practice_logs; DELETE FROM skill_state; UPDATE tasks SET completed=0,completed_at=NULL; UPDATE mastery SET status='not-started',lesson_completed_at=NULL,attempt_count=0,correct_count=0,hard_attempts=0,last_practice_at=NULL,mastered_at=NULL,evidence_json='{}',lessons_read=NULL; UPDATE vocabulary SET status='new',next_review=NULL,last_review=NULL,correct_streak=0; UPDATE mock_tests SET rw_score=NULL,math_score=NULL,total_score=NULL,domain_results_json='{}',notes=NULL,submitted_at=NULL;");
+  // Reset scope (data_model.md §3): learner output, including the v6 evidence
+  // stream and day-plan snapshots, is cleared inside this typed-confirmation
+  // transaction. Policy entries and content tables stay (they are not learner
+  // progress). The seven v5 projection tables are cleared too — they are derived
+  // state, rebuildable from the (now-cleared) evidence stream.
+  db.exec("DELETE FROM attempts; DELETE FROM session_attempts; DELETE FROM practice_sessions; DELETE FROM vocabulary_reviews; DELETE FROM revision_queue; DELETE FROM ielts_assessments; DELETE FROM evidence; DELETE FROM day_plan_snapshots; DELETE FROM error_events; DELETE FROM tribunal_items; DELETE FROM gate_runs; DELETE FROM block_runs; DELETE FROM daily_logs; DELETE FROM external_practice_logs; DELETE FROM skill_state; UPDATE tasks SET completed=0,completed_at=NULL; UPDATE mastery SET status='not-started',lesson_completed_at=NULL,attempt_count=0,correct_count=0,hard_attempts=0,last_practice_at=NULL,mastered_at=NULL,evidence_json='{}',lessons_read=NULL; UPDATE vocabulary SET status='new',next_review=NULL,last_review=NULL,correct_streak=0; UPDATE mock_tests SET rw_score=NULL,math_score=NULL,total_score=NULL,domain_results_json='{}',notes=NULL,submitted_at=NULL;");
 };
 
 // Data inspection: counts, integrity, schema version, pack versions, DB size.
 export const inspect = async (db: any, dbPath: string, fts: boolean) => {
-  const tables = ["days","topics","tasks","lessons","questions","attempts","mastery","vocabulary","vocabulary_reviews","revision_queue","mock_tests","resources","desmos_lessons","app_state","settings","ielts_assessments","ielts_assessment_scores","ielts_criterion_scores","content_packs","campaign","practice_sessions","session_attempts","skill_state","error_events","tribunal_items","gate_runs","block_runs","daily_logs","external_practice_logs"];
+  const tables = ["days","topics","tasks","lessons","questions","attempts","mastery","vocabulary","vocabulary_reviews","revision_queue","mock_tests","resources","desmos_lessons","app_state","settings","ielts_assessments","ielts_assessment_scores","ielts_criterion_scores","content_packs","campaign","practice_sessions","session_attempts","skill_state","error_events","tribunal_items","gate_runs","block_runs","daily_logs","external_practice_logs","evidence","policy_entries","day_plan_snapshots"];
   const counts: Record<string, number> = {};
   for (const t of tables) counts[t] = Number((get(db,`SELECT COUNT(*) AS n FROM ${t}`) as any).n || 0);
   const integrity = get(db,"PRAGMA integrity_check") as any;

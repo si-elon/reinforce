@@ -6,6 +6,8 @@
 // pre-upgrade backup is taken (WAL checkpoint + copy + integrity check).
 import { copyFile, stat } from "node:fs/promises";
 import { now } from "./schema.ts";
+import { insertEvidenceRow, nextEvidenceSeq } from "../domain/evidence.ts";
+import { applyEvidenceProjection } from "../domain/projections.ts";
 
 const hasTable = (db:any, table:string) => Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table));
 const hasColumn = (db:any, table:string, column:string) => (db.prepare(`PRAGMA table_info(${table})`).all() as any[]).some((c) => c.name === column);
@@ -154,8 +156,12 @@ export function ftsAvailable(db: any): boolean {
   return hasTable(db, "vocabulary_fts");
 }
 
-async function preUpgradeBackup(db: any, dbPath: string) {
-  const backupPath = `${dbPath}.pre-2.0.bak`;
+// Pre-upgrade safety copy (the v4 mechanism, reused per data_model.md §3):
+// WAL checkpoint -> copy -> integrity_check -> refuse-on-failure. Each schema
+// phase takes its own versioned backup; an existing safety copy is never
+// overwritten or deleted, so `.pre-2.0.bak` is untouched by later upgrades.
+async function preUpgradeBackup(db: any, dbPath: string, suffix: string) {
+  const backupPath = `${dbPath}.${suffix}`;
   try {
     await stat(backupPath);
     return backupPath; // never overwrite or delete an existing safety copy
@@ -245,6 +251,95 @@ function applyV5(db: any) {
   db.prepare("INSERT INTO schema_migrations(version,applied_at) VALUES(5,?)").run(now());
 }
 
+// M0-era backfill (data_model.md §2 M1): baseline/gate rows recorded before the
+// evidence stream existed are converted to gate_score evidence in this one
+// logged transaction. Old rows are kept — additive, never deleted. Deterministic
+// ids make the conversion idempotent even if a phase were ever re-entered.
+function backfillM0Evidence(db: any) {
+  const fallbackTs = now();
+  let inserted = 0;
+  if (hasTable(db, "mock_tests")) {
+    const mocks = db.prepare("SELECT id, planned_day, kind, source, rw_score, math_score, total_score, notes, submitted_at FROM mock_tests WHERE total_score IS NOT NULL ORDER BY id").all() as any[];
+    for (const m of mocks) {
+      const id = `ev_m0_mock_${m.id}`;
+      if (db.prepare("SELECT 1 FROM evidence WHERE id=?").get(id)) continue;
+      const payload = { gateKind: m.kind === "simulation" ? "simulation" : "checkpoint", source: m.source || "bluebook", total: Number(m.total_score), rw: Number(m.rw_score), math: Number(m.math_score), mockId: Number(m.id), notes: m.notes || null };
+      const row = { id, kind: "gate_score", day: Number(m.planned_day) || null, block_id: null, question_id: null, topic_id: null, skill_refs_json: "[]", payload_json: JSON.stringify(payload), source: "import", recorded_at: m.submitted_at || fallbackTs, seq: nextEvidenceSeq(db) };
+      insertEvidenceRow(db, row);
+      applyEvidenceProjection(db, row);
+      inserted++;
+    }
+  }
+  if (hasTable(db, "campaign")) {
+    const c = db.prepare("SELECT baseline_total, baseline_rw, baseline_math, baseline_source, baseline_at FROM campaign WHERE id=1").get() as any;
+    if (c && Number(c.baseline_total) > 0) {
+      const id = "ev_m0_baseline";
+      if (!db.prepare("SELECT 1 FROM evidence WHERE id=?").get(id)) {
+        // The baseline is the day-1 calibration gate (nextAction's baseline_diagnostic);
+        // gate_runs.day is NOT NULL, so the structural gate day is 1 and the real
+        // capture date is preserved in the payload + created_at.
+        const payload = { gateKind: "baseline", source: c.baseline_source || "bluebook", total: Number(c.baseline_total), rw: Number(c.baseline_rw), math: Number(c.baseline_math), testDate: c.baseline_at || null };
+        const row = { id, kind: "gate_score", day: 1, block_id: null, question_id: null, topic_id: null, skill_refs_json: "[]", payload_json: JSON.stringify(payload), source: "import", recorded_at: c.baseline_at || fallbackTs, seq: nextEvidenceSeq(db) };
+        insertEvidenceRow(db, row);
+        applyEvidenceProjection(db, row);
+        inserted++;
+      }
+    }
+  }
+  if (inserted) console.log(`Evidence backfill: ${inserted} M0-era row(s) converted to the evidence stream (source rows kept).`);
+}
+
+function applyV6(db: any) {
+  // Version 6 (Rainforce 2.1.2, slice S1): additive only — the evidence stream,
+  // versioned policy data, and day-plan snapshots (data_model.md §1). The seven
+  // v5 engine tables finally get writers (domain/evidence.ts + projections.ts);
+  // no existing table or row is altered or removed (invariant I-7).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS evidence (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK (kind IN (
+        'answer','block_started','block_paused','block_resumed','block_closed','block_aborted',
+        'deviation','gate_score','external_practice','sleep_energy','andon','note',
+        'settings_change','rederive','import_restore'
+      )),
+      day INTEGER,
+      block_id TEXT,
+      question_id TEXT,
+      topic_id TEXT,
+      skill_refs_json TEXT NOT NULL DEFAULT '[]',
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      source TEXT NOT NULL DEFAULT 'app',
+      recorded_at TEXT NOT NULL,
+      seq INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_evidence_day ON evidence(day, seq);
+    CREATE INDEX IF NOT EXISTS idx_evidence_kind ON evidence(kind, seq);
+    CREATE INDEX IF NOT EXISTS idx_evidence_block ON evidence(block_id);
+    CREATE TABLE IF NOT EXISTS policy_entries (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK (kind IN ('arc','gate_band','contingency','riskoff','load_curve','phase_policy','andon_policy')),
+      version INTEGER NOT NULL DEFAULT 1,
+      active INTEGER NOT NULL DEFAULT 1,
+      payload_json TEXT NOT NULL,
+      installed_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS day_plan_snapshots (
+      id TEXT PRIMARY KEY,
+      day INTEGER NOT NULL,
+      derived_at TEXT NOT NULL,
+      trigger TEXT NOT NULL,
+      blocks_json TEXT NOT NULL,
+      admitted_json TEXT NOT NULL DEFAULT '[]',
+      deferred_json TEXT NOT NULL DEFAULT '[]',
+      superseded INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(day, id)
+    );
+  `);
+  backfillM0Evidence(db);
+  db.prepare("INSERT INTO schema_migrations(version,applied_at) VALUES(6,?)").run(now());
+}
+
 export async function applyMigrations(db: any, dbPath: string): Promise<{ upgraded: boolean; backupPath: string | null }> {
   let upgraded = false;
   let backupPath: string | null = null;
@@ -258,12 +353,19 @@ export async function applyMigrations(db: any, dbPath: string): Promise<{ upgrad
   }
   if (!db.prepare("SELECT version FROM schema_migrations WHERE version=4").get()) {
     // The one-time safety net before the 2.0 schema change.
-    backupPath = await preUpgradeBackup(db, dbPath);
+    backupPath = await preUpgradeBackup(db, dbPath, "pre-2.0.bak");
     db.transaction(() => applyV4(db, dbPath))();
     upgraded = true;
   }
   if (!db.prepare("SELECT version FROM schema_migrations WHERE version=5").get()) {
     db.transaction(() => applyV5(db))();
+    upgraded = true;
+  }
+  if (!db.prepare("SELECT version FROM schema_migrations WHERE version=6").get()) {
+    // The one-time safety net before the 2.1.2 evidence-stream change
+    // (data_model.md §3): versioned backup, never touching .pre-2.0.bak.
+    backupPath = await preUpgradeBackup(db, dbPath, "pre-2.1.2.bak");
+    db.transaction(() => applyV6(db))();
     upgraded = true;
   }
   return { upgraded, backupPath };

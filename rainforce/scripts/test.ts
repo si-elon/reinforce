@@ -6,7 +6,7 @@
 // and the v3->v5 migration fixture with pre-upgrade backup.
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -418,6 +418,59 @@ try {
   assert.ok(atTarget.data.posture.gap<=0,'baseline at target consolidates');
   await req('/api/settings','PATCH',{deadline:'2026-12-31'});
 
+  // ------------------------- ULT-007: the single insert-only evidence write path
+  {
+    const evDb=new Database(env.RAINFORCE_DB_PATH,{readonly:true});
+    const evCount=()=>Number((evDb.prepare("SELECT COUNT(*) AS n FROM evidence").get() as any).n);
+    const before=evCount();
+    // 1. a valid kind writes (201) and grows the stream
+    const note=await req('/api/evidence','POST',{kind:'note',payload:{text:'fixture note'},day:5});
+    assert.equal(note.status,201);
+    assert.ok(String(note.data.evidence.id).startsWith('ev_'),'evidence ids are server-minted ev_ rows');
+    assert.equal(note.data.evidence.kind,'note');
+    assert.equal(evCount(),before+1,'a valid event grows the evidence count');
+    // 2. invalid payloads are rejected per kind (400) — the poka-yoke point
+    assert.equal((await req('/api/evidence','POST',{kind:'note',payload:{}})).status,400,'note without text is rejected');
+    assert.equal((await req('/api/evidence','POST',{kind:'deviation',payload:{whatHappened:'x'}})).status,400,'deviation without cause/correctionRule is rejected (blameless capture cannot submit empty)');
+    assert.equal((await req('/api/evidence','POST',{kind:'external_practice',payload:{source:'cb_qb',kind:'question_bank',itemCount:0}})).status,400,'external_practice with a non-positive itemCount is rejected');
+    // 3. an unknown kind is rejected with 422
+    assert.equal((await req('/api/evidence','POST',{kind:'not_a_kind',payload:{}})).status,422,'unknown evidence kind is rejected with 422');
+    // 4. client-supplied timestamp/seq/id are NOT honored (server mints them; I-3)
+    const spoof=await req('/api/evidence','POST',{kind:'note',payload:{text:'spoof attempt'},recordedAt:'2020-01-01T00:00:00.000Z',timestamp:12345,seq:999999,id:'evil-id'});
+    assert.equal(spoof.status,201);
+    assert.ok(String(spoof.data.evidence.recordedAt)>'2026-01-01','recorded_at is server-minted, never the client value');
+    assert.ok(Number(spoof.data.evidence.seq)<999999,'seq is server-minted monotonic, never the client value');
+    assert.ok(String(spoof.data.evidence.id).startsWith('ev_')&&spoof.data.evidence.id!=='evil-id','id is server-minted, never the client value');
+    // 5. a timestamp field inside the payload is rejected by the denylist
+    assert.equal((await req('/api/evidence','POST',{kind:'note',payload:{text:'x',recordedAt:'2020-01-01T00:00:00.000Z'}})).status,400,'a client recordedAt inside the payload is rejected');
+    // 6. answer timing is server-measured only — client timeMs is unrepresentable (I-3)
+    const mathQ=(await req('/api/questions?subject=Math&limit=1')).data.questions[0];
+    assert.equal((await req('/api/evidence','POST',{kind:'answer',payload:{questionId:mathQ.id,selectedAnswer:'0',correct:false,mode:'learning',timeMs:99999}})).status,400,'client-sent timeMs on an answer is rejected');
+    // 7. seq is strictly monotonic across the whole stream
+    const seqs=evDb.prepare("SELECT seq FROM evidence ORDER BY seq").all().map((r:any)=>Number(r.seq));
+    assert.ok(seqs.every((s,i)=>i===0||s>seqs[i-1]),'evidence seq is strictly monotonic');
+    evDb.close();
+  }
+
+  // ------------------------- ULT-009: policy pack rows are queryable (policy-core v1)
+  {
+    const polDb=new Database(env.RAINFORCE_DB_PATH,{readonly:true});
+    const rows=polDb.prepare("SELECT id, kind, version, active FROM policy_entries").all() as any[];
+    const ids=new Set(rows.map((r:any)=>r.id));
+    assert.ok(ids.has('arc.default'),'the arc policy row is seeded');
+    assert.ok(ids.has('gate_band.day8')&&ids.has('gate_band.day15'),'gate band rows are seeded');
+    for(let i=1;i<=7;i++)assert.ok(ids.has(`contingency.C${i}`),`contingency pack C${i} is seeded`);
+    assert.ok(ids.has('riskoff.sleep')&&ids.has('riskoff.accuracy')&&ids.has('riskoff.capacity')&&ids.has('riskoff.deviations')&&ids.has('riskoff.missed_day'),'risk-off triggers are seeded');
+    assert.ok(ids.has('load_curve.A8')&&ids.has('load_curve.B6')&&ids.has('load_curve.C5'),'load curves A8/B6/C5 are seeded');
+    assert.ok(rows.every((r:any)=>r.active===1&&r.version===1),'policy rows are active at version 1');
+    const band=JSON.parse((polDb.prepare("SELECT payload_json FROM policy_entries WHERE id='gate_band.day8'").get() as any).payload_json);
+    assert.ok(Array.isArray(band.bands)&&band.bands.length>=4,'gate_band.day8 carries a band table');
+    assert.ok(band.bands.every((b:any)=>typeof b.contingency==='string'),'each band maps to a contingency pack');
+    const curve=JSON.parse((polDb.prepare("SELECT payload_json FROM policy_entries WHERE id='load_curve.C5'").get() as any).payload_json);
+    assert.equal(curve.dailyMinutes,300,'the C5 load curve is the 5-hour protected-core scenario');
+    polDb.close();
+  }
+
   // ------------------------------------------------------------- IELTS CRUD
   const listening=await req('/api/ielts/assessments','POST',{assessmentDate:'2026-12-14',type:'listening',title:'Cambridge Listening practice',provider:'Cambridge IELTS',resourceUrl:'https://www.cambridgeenglish.org/exams-and-tests/ielts/preparation/',bookEdition:'Cambridge IELTS 18',testNumber:'2',sectionPart:'Listening Section 3',sourceRef:'Practice reference',completionState:'completed',durationMin:30,scores:[{component:'listening',band:7.5,rawCorrect:35,rawTotal:40}]});
   assert.equal(listening.status,201);assert.equal(listening.data.assessment.scores[0].band,7.5);assert.equal(listening.data.assessment.scores[0].rawCorrect,35);assert.equal(listening.data.assessment.bookEdition,'Cambridge IELTS 18');assert.equal(listening.data.assessment.testNumber,'2');assert.equal(listening.data.assessment.sectionPart,'Listening Section 3');assert.equal(listening.data.assessment.completionState,'completed');assert.match(listening.data.assessment.resourceUrl,/cambridgeenglish/);
@@ -503,8 +556,9 @@ try {
   // ---------------------------------------------------------- data inspection
   const inspect=(await req('/api/data/inspect')).data;
   assert.equal(inspect.integrity,'ok');
-  assert.equal(inspect.schemaVersion,5);
-  assert.ok(inspect.packs['sat-core']===2&&inspect.packs['ielts-academic']===2);
+  assert.equal(inspect.schemaVersion,6,'schema is v6 (evidence stream + policy + snapshots)');
+  assert.ok(inspect.packs['sat-core']===2&&inspect.packs['ielts-academic']===2&&inspect.packs['policy-core']===1,'content packs include policy-core v1');
+  assert.ok(typeof inspect.counts.evidence==='number','inspect reports the evidence count');
   assert.ok(typeof inspect.dbSizeBytes==='number');
   assert.ok(inspect.ftsAvailable===true||inspect.ftsAvailable===false,'FTS availability is reported');
   assert.ok(inspect.counts.vocabulary===380);
@@ -518,6 +572,18 @@ try {
   assert.equal(clean.counters.attempts.total,0);assert.ok(clean.counters.tasks.completed===0);
   assert.equal(clean.counters.mocks[0].total_score,null);
   assert.equal((await req('/api/ielts/assessments')).data.assessments.length,0,'reset clears IELTS assessments');
+  {
+    // data_model.md §3: reset scope extends to the v6 user tables (evidence,
+    // day-plan snapshots) and the seven v5 projections; policy stays.
+    const resetDb=new Database(env.RAINFORCE_DB_PATH,{readonly:true});
+    const rc=(t:string)=>Number((resetDb.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as any).n);
+    assert.equal(rc('evidence'),0,'reset clears the evidence stream');
+    assert.equal(rc('day_plan_snapshots'),0,'reset clears day-plan snapshots');
+    assert.equal(rc('skill_state'),0,'reset clears the skill_state projection');
+    assert.equal(rc('gate_runs'),0,'reset clears the gate_runs projection');
+    assert.ok(rc('policy_entries')>0,'reset preserves policy entries');
+    resetDb.close();
+  }
   const badReset=await req('/api/reset','POST',{confirm:'nope'});assert.equal(badReset.status,400,'reset requires the typed confirmation');
 
   // ------------------------------------- zero-writes steady-state boot gate
@@ -564,7 +630,7 @@ try {
     const migrated=(await (await fetch(`http://127.0.0.1:4193/api/health`)).json());
     assert.equal(migrated.ok,true);
     const after=(await (await fetch(`http://127.0.0.1:4193/api/data/inspect`)).json());
-    assert.equal(after.schemaVersion,5,'v4->v5 migration is recorded');
+    assert.equal(after.schemaVersion,6,'v4->v5->v6 migration is recorded');
     assert.equal(after.integrity,'ok');
     const countsAfter=after.counts;
     for (const [table,n] of Object.entries(countsBefore)) assert.equal(countsAfter[table],n,`v4 migration preserves every row of ${table}`);
@@ -667,7 +733,131 @@ try {
   assert.equal(restartedV2.prepare("SELECT COUNT(*) AS n FROM schema_migrations WHERE version=4").get().n,1,'v4 migration remains idempotent on a v2 upgrade restart');
   restartedV2.close();
 
-  console.log('\nPASS: 2.0 gates (slim bootstrap <=25KB, zero-write steady-state boot, v3->v4 migration with pre-upgrade backup, server-authoritative exam timing, SRS v2, FTS search, mistake library, backup v3 with v1/v2 imports, legacy redirects) and the 1.2.2 behavioral contract (fixed 19-day calendar, protected checkpoints, IELTS CRUD + validation, separate score scales, restart persistence, deep routes, reset). ULTRA S0: version single-source, unified route registry, baseline capture (NL8) with posture, source-labeled mock entry (F-mock-entry front door), honest timing (measured windows), registry-only emitter routes.');
+  // ============================ ULTRA S1 — evidence stream + policy (ULT-006..009)
+  // These fixtures run in-process against dedicated databases (no server, no
+  // port contention) and exercise the real migration / write-path / projection
+  // modules directly.
+
+  // ------------------------- ULT-006: v5 -> v6 migration fixture (in-process)
+  {
+    const schema=await import("../server/db/schema.ts");
+    const migrations=await import("../server/db/migrations.ts");
+    const content=await import("../server/db/content.ts");
+    const v6Path=join(temp,'v6-fixture.sqlite');
+    // Build a fully-seeded database, add M0-era data, then strip v6 to simulate
+    // a pre-upgrade v5 state (the pattern the v3 fixture uses, run in-process).
+    const seed=new Database(v6Path);
+    seed.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+    schema.ensureBaseSchema(seed);
+    await migrations.applyMigrations(seed,v6Path);
+    content.loadContent(seed);
+    seed.prepare("UPDATE mock_tests SET rw_score=760,math_score=780,total_score=1540,submitted_at='2026-12-15T10:00:00.000Z',source='bluebook',kind='checkpoint' WHERE id=1").run();
+    seed.prepare("UPDATE campaign SET baseline_total=1320,baseline_rw=660,baseline_math=660,baseline_source='bluebook',baseline_at='2026-12-15' WHERE id=1").run();
+    seed.prepare("INSERT INTO attempts(question_id,topic_id,selected_answer,correct,mode,time_ms,confidence,created_at) SELECT id,topic_id,'0',1,'learning',1000,'sure','2026-12-14T09:00:00.000Z' FROM questions LIMIT 1").run();
+    const guardTables=["days","topics","tasks","questions","attempts","mastery","vocabulary","mock_tests","campaign","settings","ielts_assessments"];
+    const countsBefore:Record<string,number>={};
+    for(const t of guardTables)countsBefore[t]=Number((seed.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as any).n);
+    // A sentinel .pre-2.0.bak that the v6 upgrade must never touch or delete.
+    writeFileSync(`${v6Path}.pre-2.0.bak`,"SENTINEL-PRE-2.0");
+    // Strip v6 (tables + migration row + policy pack) to recreate a v5 database.
+    seed.exec("DROP TABLE IF EXISTS evidence; DROP TABLE IF EXISTS policy_entries; DROP TABLE IF EXISTS day_plan_snapshots; DELETE FROM schema_migrations WHERE version=6; DELETE FROM content_packs WHERE pack_id='policy-core';");
+    seed.close();
+    await rm(`${v6Path}.pre-2.1.2.bak`,{force:true}); // so the migration creates it fresh
+    const mig=new Database(v6Path);
+    mig.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+    const res=await migrations.applyMigrations(mig,v6Path);
+    assert.equal(res.upgraded,true,'v6 migration runs on the v5 fixture');
+    assert.ok(res.backupPath&&res.backupPath.endsWith('.pre-2.1.2.bak'),'a versioned pre-2.1.2 backup is taken');
+    assert.equal(Object.values(mig.prepare("PRAGMA integrity_check").get() as any)[0],'ok','integrity passes after v6');
+    for(const [t,n] of Object.entries(countsBefore))assert.equal(Number((mig.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as any).n),n,`v6 preserves every row of ${t}`);
+    assert.equal(readFileSync(`${v6Path}.pre-2.0.bak`,"utf8"),"SENTINEL-PRE-2.0",'the .pre-2.0.bak safety copy is never touched');
+    assert.ok(statSync(`${v6Path}.pre-2.1.2.bak`).size>0,'the .pre-2.1.2.bak backup exists and is non-empty');
+    // The M0 mock + baseline are backfilled to evidence; source rows are kept.
+    assert.equal(Number((mig.prepare("SELECT COUNT(*) AS n FROM evidence WHERE source='import'").get() as any).n),2,'the M0 mock + baseline are backfilled to evidence');
+    assert.equal(Number((mig.prepare("SELECT total_score FROM mock_tests WHERE id=1").get() as any).total_score),1540,'the M0 mock row is kept');
+    assert.equal(Number((mig.prepare("SELECT baseline_total FROM campaign WHERE id=1").get() as any).baseline_total),1320,'the M0 baseline is kept');
+    assert.equal(Number((mig.prepare("SELECT COUNT(*) AS n FROM gate_runs").get() as any).n),2,'backfilled gate scores project to gate_runs');
+    // Idempotent restart: re-running migrations duplicates nothing.
+    const evBefore=Number((mig.prepare("SELECT COUNT(*) AS n FROM evidence").get() as any).n);
+    await migrations.applyMigrations(mig,v6Path);
+    assert.equal(Number((mig.prepare("SELECT COUNT(*) AS n FROM evidence").get() as any).n),evBefore,'v6 restart is idempotent (no duplicate evidence)');
+    assert.equal(Number((mig.prepare("SELECT COUNT(*) AS n FROM schema_migrations WHERE version=6").get() as any).n),1,'v6 migration recorded exactly once');
+    mig.close();
+  }
+
+  // ------------------------- ULT-008: projections rebuild from the evidence stream
+  {
+    const schema=await import("../server/db/schema.ts");
+    const migrations=await import("../server/db/migrations.ts");
+    const content=await import("../server/db/content.ts");
+    const practice=await import("../server/domain/practice.ts");
+    const resources=await import("../server/domain/resources.ts");
+    const campaignMod=await import("../server/domain/campaign.ts");
+    const evidenceMod=await import("../server/domain/evidence.ts");
+    const projections=await import("../server/domain/projections.ts");
+    const rbPath=join(temp,'rebuild-fixture.sqlite');
+    const db=new Database(rbPath);
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+    schema.ensureBaseSchema(db);
+    await migrations.applyMigrations(db,rbPath);
+    content.loadContent(db);
+    // Drive every writer through the real paths.
+    const q=db.prepare("SELECT * FROM questions WHERE question_type='mcq' LIMIT 1").get() as any;
+    const choices=JSON.parse(q.choices_json);
+    practice.recordAttempt(db,{questionId:q.id,selectedAnswer:String((q.answer_index+1)%choices.length),mode:'learning',confidence:'guess'}); // wrong+guess -> deviation capture
+    resources.recordMock(db,{id:2,rwScore:700,mathScore:720,source:'simulation'});
+    campaignMod.recordBaseline(db,{total:1310,rw:660,math:650,source:'bluebook',date:'2026-12-15'});
+    evidenceMod.recordEvidence(db,{kind:'block_started',day:6,payload:{blockId:'fx1',blockKind:'practice',plannedMin:60,plannedItems:20,why:'fixture'}});
+    evidenceMod.recordEvidence(db,{kind:'block_closed',day:6,payload:{blockId:'fx1',status:'completed',actualMin:50,actualItems:16,successCriteria:['done']}});
+    evidenceMod.recordEvidence(db,{kind:'external_practice',day:6,payload:{source:'cb_qb',kind:'question_bank',itemCount:25,correctCount:20,minutes:35}});
+    evidenceMod.recordEvidence(db,{kind:'sleep_energy',day:6,payload:{sleepHours:6.5,energy:3}});
+    evidenceMod.recordEvidence(db,{kind:'deviation',day:6,payload:{whatHappened:'rushed',cause:'time pressure',correctionRule:'pace check'}});
+    // Every one of the seven v5 tables finally has a writer (no schema-only ships).
+    const cnt=(t:string)=>Number((db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as any).n);
+    assert.ok(cnt('evidence')>=8,'every action grows the evidence stream');
+    assert.ok(cnt('skill_state')>=1,'skill_state projection written');
+    assert.ok(cnt('error_events')>=2,'error_events: wrong/guess answer + manual deviation');
+    assert.ok(cnt('tribunal_items')>=2,'tribunal_items written');
+    assert.ok(cnt('gate_runs')>=2,'gate_runs: mock + baseline');
+    assert.ok(cnt('block_runs')>=1,'block_runs written');
+    assert.ok(cnt('daily_logs')>=1,'daily_logs written');
+    assert.ok(cnt('external_practice_logs')>=1,'external_practice_logs written');
+    // Rebuild determinism: wipe projections -> rebuild from evidence -> identical.
+    const tables=["skill_state","error_events","tribunal_items","gate_runs","block_runs","daily_logs","external_practice_logs"];
+    const snap:Record<string,any>={};
+    for(const t of tables)snap[t]=db.prepare(`SELECT * FROM ${t} ORDER BY 1`).all();
+    projections.rebuildProjections(db);
+    for(const t of tables)assert.deepEqual(db.prepare(`SELECT * FROM ${t} ORDER BY 1`).all(),snap[t],`rebuild reproduces ${t} exactly`);
+    db.close();
+  }
+
+  // ------------------------- ULT-009: policy pack re-seeds idempotently (version gate)
+  {
+    const schema=await import("../server/db/schema.ts");
+    const migrations=await import("../server/db/migrations.ts");
+    const content=await import("../server/db/content.ts");
+    const psPath=join(temp,'policy-reseed.sqlite');
+    const db=new Database(psPath);
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+    schema.ensureBaseSchema(db);
+    await migrations.applyMigrations(db,psPath);
+    content.loadContent(db);
+    const count=Number((db.prepare("SELECT COUNT(*) AS n FROM policy_entries").get() as any).n);
+    assert.ok(count>=18,'policy-core v1 seeds the full policy set (arc + bands + C1-C7 + risk-off + load curves)');
+    // Simulate a pack version bump: the stored version no longer matches the code.
+    db.prepare("UPDATE content_packs SET version=99 WHERE pack_id='policy-core'").run();
+    content.loadContent(db);
+    assert.equal(Number((db.prepare("SELECT COUNT(*) AS n FROM policy_entries").get() as any).n),count,'a version bump re-seeds without duplicating rows');
+    assert.equal(Number((db.prepare("SELECT version FROM content_packs WHERE pack_id='policy-core'").get() as any).version),1,'the pack version is restored to the code version');
+    assert.equal(Number((db.prepare("SELECT COUNT(*) AS n FROM policy_entries WHERE active=1").get() as any).n),count,'all policy rows are active after re-seed');
+    // Steady-state: a matching version performs zero writes (invariant I-12).
+    const dvBefore=Number((db.prepare("PRAGMA data_version").get() as any).data_version);
+    content.loadContent(db);
+    assert.equal(Number((db.prepare("PRAGMA data_version").get() as any).data_version),dvBefore,'steady-state loadContent performs zero policy writes');
+    db.close();
+  }
+
+  console.log('\nPASS: 2.0 gates (slim bootstrap <=25KB, zero-write steady-state boot, v3->v4 migration with pre-upgrade backup, server-authoritative exam timing, SRS v2, FTS search, mistake library, backup v3 with v1/v2 imports, legacy redirects) and the 1.2.2 behavioral contract (fixed 19-day calendar, protected checkpoints, IELTS CRUD + validation, separate score scales, restart persistence, deep routes, reset). ULTRA S0: version single-source, unified route registry, baseline capture (NL8) with posture, source-labeled mock entry (F-mock-entry front door), honest timing (measured windows), registry-only emitter routes. ULTRA S1: v6 evidence stream (single insert-only write path, server-only timestamps, monotonic seq), v5->v6 migration with versioned backup + M0 backfill, seven v5-table writers with rebuild-deterministic projections, policy-core v1 (arc, gate bands, C1-C7, risk-off, load curves) with idempotent version-gated seeding.');
 } catch(error) {
   console.error('\nFAIL:',error);process.exitCode=1;
 } finally {

@@ -8,6 +8,7 @@
 // server record time lives in campaign.updated_at.
 import { now } from "../http/respond.ts";
 import { MOCK_SOURCES } from "./resources.ts";
+import { recordEvidence } from "./evidence.ts";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -68,6 +69,15 @@ export const recordBaseline = (db: any, body: any) => {
   const source = String(body.source), date = String(body.date);
   db.prepare("UPDATE campaign SET baseline_total=?, baseline_rw=?, baseline_math=?, baseline_source=?, baseline_at=?, updated_at=? WHERE id=1")
     .run(total, rw, math, source, date, now());
+  // ULT-008: the baseline is the day-1 calibration gate (NL8). Capturing it is a
+  // gate event — it grows the evidence stream and projects to gate_runs. The
+  // structural gate day is 1; the real capture date is preserved in the payload.
+  recordEvidence(db, {
+    kind: "gate_score",
+    day: 1,
+    source: "app",
+    payload: { gateKind: "baseline", source, total, rw, math, testDate: date },
+  });
   const settings = db.prepare("SELECT * FROM settings WHERE id=1").get();
   const baseline = readBaselineRow(db);
   return { ok: true, baseline, posture: postureFor(baseline, settings), sources: MOCK_SOURCES } as const;

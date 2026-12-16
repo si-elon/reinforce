@@ -8,6 +8,7 @@ import { TOPICS, QUESTIONS, DESMOS_LESSONS } from "../data/curriculum.ts";
 import { CAMPAIGN, DAY_PLAN, RESOURCES } from "../data/plan.ts";
 import { VOCABULARY } from "../data/vocabulary.ts";
 import { IELTS_PILLARS, IELTS_ACTIONS, IELTS_MISSIONS, IELTS_RESOURCES, IELTS_CRITERIA, IELTS_LESSONS } from "../data/ielts.ts";
+import { POLICY_VERSION, seedPolicyCore } from "./policy.ts";
 
 export type Pack = {
   id: string;
@@ -39,6 +40,17 @@ export const REGISTRY: Pack[] = [
     kind: "exam",
     seed(h) {
       seedIeltsAcademic(h);
+    },
+  },
+  {
+    // Policy-core v1 (ULT-009): the campaign's decision rules as versioned data
+    // (arc, gate bands, contingency packs, risk-off triggers, load curves).
+    // Seeded through the same version gate — steady-state boots stay write-free.
+    id: "policy-core",
+    version: POLICY_VERSION,
+    kind: "policy",
+    seed(h) {
+      seedPolicyCore(h);
     },
   },
 ];
