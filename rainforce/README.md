@@ -1,6 +1,13 @@
 # Rainforce Unified Study System
 
-A private, local-first Rainforce SAT + IELTS Academic learning application. It keeps SAT and IELTS Academic in one application, with guided IELTS lessons, fixed missions, official/partner external practice links, resource references, and manual assessment tracking alongside the existing SAT curriculum, vocabulary, revision, analytics, and local persistence. Version 2.1.2 is the planning-milestone release on the 2.x multi-page, multi-workspace system: the Mission Control re-conception package has landed under `.planning/rainforce-ultimate/`, every version string is unified, and runtime behavior is unchanged from 2.1.1 — with every existing study record preserved.
+A private, local-first Rainforce SAT + IELTS Academic learning application. It keeps SAT and IELTS Academic in one application, with guided IELTS lessons, fixed missions, official/partner external practice links, resource references, and manual assessment tracking alongside the existing SAT curriculum, vocabulary, revision, analytics, and local persistence. Version 2.1.3 is the first engine release of the 2.x multi-page, multi-workspace system: the Mission Control re-conception build has begun, and its S0 hot slice lands real learner-facing capability — score entry, baseline capture, and honest timing — with every existing study record preserved.
+
+## What is new in 2.1.3
+
+- **Checkpoint score entry (the first engine capability):** mock and checkpoint scores — Bluebook, paper, Question Bank, or section simulation — can finally be recorded in the app from the Analytics/Mocks screen with their source labeled; Analytics and the Overview checkpoint radar reflect them immediately. Before this, no screen could store a mock score at all.
+- **Baseline capture:** the Settings baseline form records your real SAT baseline (total / R&W / Math, with source and date), server-validated; it drives day-1 calibration and the posture label (realistic / aggressive / very aggressive).
+- **Honest timing:** attempt windows are now measured server-side (question shown → submitted); the old client-declared 30-second constant is rejected, and pace analytics reflect measured work.
+- **Route registry + single version source:** all routes live in one registry that CI diffs against what the app can emit (drift fails the build), and the version is injected from package.json at build time — the "22 routes" / version-string fiction is gone.
 
 ## What is new in 2.1.2
 

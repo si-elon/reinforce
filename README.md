@@ -1,6 +1,6 @@
 # Rainforce
 
-Rainforce is a local-first SAT + IELTS Academic learning system for Linux desktops. Both learning tracks run in one application and one local database. The current package version is 2.1.2.
+Rainforce is a local-first SAT + IELTS Academic learning system for Linux desktops. Both learning tracks run in one application and one local database. The current package version is 2.1.3.
 
 ## What is new in 2.0
 
