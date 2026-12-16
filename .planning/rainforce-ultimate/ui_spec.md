@@ -1,4 +1,4 @@
-# ui_spec.md — visual system for Rainforce 3.0 (P6 / §7.6, D7)
+# ui_spec.md — visual system for Rainforce 2.1.2 (P6 / §7.6, D7)
 
 Principle: beauty is a requirement; vanity is banned. Every screen serves an engine function (task_plan §6 F14 seven-questions test). The proven token system stays; two evidence-based fixes land first; the work surface becomes one.
 

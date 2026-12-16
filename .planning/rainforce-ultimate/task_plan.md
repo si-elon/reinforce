@@ -1,4 +1,4 @@
-# task_plan.md — Rainforce 3.0 "Mission Control" (canonical implementation-ready plan)
+# task_plan.md — Rainforce 2.1.2 "Mission Control" (canonical implementation-ready plan)
 
 **Precedence:** task_plan.md → STATE.md → evidence files. Every number is labeled (verified / computed / assumed). Every claim traces to findings.md, loop_census.md, research.md, or a labeled decision in decisions.md.
 
@@ -8,9 +8,9 @@
 
 Rainforce today (v2.1.1, commit 41876a5 — verified) is a working checklist app with honest copy and an engine that was designed but never built: seven v5 tables with zero writers, a next-action projection that can route to a 404, no way to enter a mock score, unreachable "mastery" for 17 of 26 topics, fabricated attempt timing, and every IELTS mission page dead-ended (findings.md; loop_census.md: 0 of 8 loops CLOSED). The learner is on **day 5 of 19 with a pristine database** — the remaining campaign is 15 days against an unverified Dec 31 deadline.
 
-**Rainforce 3.0 is a re-conception, not an upgrade: the Campaign Operating System.** The plan is computed, never seeded. Every learner output is an append-only evidence event with measured truth. One surface — Mission Control — routes the learner to the next block; everything else is a read-only archive. Gates block; deviations are blameless reports with exit rules; stopping the line is a button; the system marks its own book daily and fires pre-written risk-off responses. The build is sliced so the learner's remaining 15 days run on the new system: slice 1 (days away) repairs every blocker-grade defect; later slices deepen the engine; the definition of done is loop closures + visual acceptance in the running app — never documents alone (F10).
+**Rainforce 2.1.2 is a re-conception, not an upgrade: the Campaign Operating System.** The plan is computed, never seeded. Every learner output is an append-only evidence event with measured truth. One surface — Mission Control — routes the learner to the next block; everything else is a read-only archive. Gates block; deviations are blameless reports with exit rules; stopping the line is a button; the system marks its own book daily and fires pre-written risk-off responses. The build is sliced so the learner's remaining 15 days run on the new system: slice 1 (days away) repairs every blocker-grade defect; later slices deepen the engine; the definition of done is loop closures + visual acceptance in the running app — never documents alone (F10).
 
-**Target version: 3.0.0.** Semver by ambition per the master prompt: this is a re-conception (interaction inversion, computed plan as source of truth, evidence-first data model) → major. Data compatibility is preserved by additive migration (§10), so "major" reflects the product's kind-change, not data destruction.
+**Target version: 2.1.2.** The captain's explicit version selection (2026-12-16) supersedes the master prompt's ambition heuristic: the next version is a patch increment from base 2.1.1. The re-conception's ambition (interaction inversion, computed plan as source of truth, evidence-first data model) is carried by the 10x ledger (§12), not by the major number. Data compatibility is preserved by additive migration (§10).
 
 ---
 
@@ -178,7 +178,7 @@ stateDiagram-v2
 
 - **In:** Bun + TypeScript + `bun:sqlite` (WAL) + Preact/htm/signals — the proven stack stays (authority grant exercised in concepts.md: leaving the ecosystem was considered and rejected on the timeline + D8 grounds; that is a decision, not an inheritance — decisions.md D-ULTRA-2).
 - **Out:** no cloud, no accounts, no telemetry, no third-party runtime deps; external practice (Bluebook, CB Question Bank, Khan) is linked and logged, never scraped or copied (research.md U2).
-- **Legacy window:** v2.1.1 API surface + 28 routes remain valid and tested throughout the migration; 3.0 additions are additive; the archive is the old surface in read-only mode.
+- **Legacy window:** v2.1.1 API surface + 28 routes remain valid and tested throughout the migration; 2.1.2 additions are additive; the archive is the old surface in read-only mode.
 
 ---
 
@@ -317,4 +317,4 @@ Slices S0–S6 mapped to migration phases M0–M4, each with objective, file are
 
 ## 14. Final recommendation
 
-Build Rainforce 3.0 as sliced above, starting with the hot slice (S0/M0) so the learner's remaining 15 days run on a system that tells the truth: one next action, measured work, blocked gates, blameless corrections, and a daily mark. Ship nothing whose loop does not close in the running app. Verify with the CI consistency gates so the 2.1 defect class (plan shipped, engine absent) cannot recur. The verdict report at campaign end is the system's promise kept: no matter what the exam brings, the learner will know exactly what was true, what worked, and what's next.
+Build Rainforce 2.1.2 as sliced above, starting with the hot slice (S0/M0) so the learner's remaining 15 days run on a system that tells the truth: one next action, measured work, blocked gates, blameless corrections, and a daily mark. Ship nothing whose loop does not close in the running app. Verify with the CI consistency gates so the 2.1 defect class (plan shipped, engine absent) cannot recur. The verdict report at campaign end is the system's promise kept: no matter what the exam brings, the learner will know exactly what was true, what worked, and what's next.
