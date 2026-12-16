@@ -2,6 +2,8 @@
 // from 1.2.2, including the numeric SPR parser), and the mistake library feed.
 // Session lifecycle lives in sessions.ts.
 import { now } from "../http/respond.ts";
+import { recordEvidence } from "./evidence.ts";
+import { currentDay } from "./plan.ts";
 
 // Ported verbatim from the 1.2.2 /api/practice/attempt handler.
 export const parseNumericAnswer = (value: string): number | null => {
@@ -65,6 +67,19 @@ export const recordAttempt = (db: any, body: any, measuredMs?: number) => {
     .run(status, n, c, hard, now(), masteredAt, JSON.stringify({ accuracy: c / n, hardCorrect: hard, retentionCheck: Boolean(retention) }), question.topic_id);
   const dueAt = new Date(Date.now() + 2 * 86400000).toISOString();
   db.prepare("INSERT OR IGNORE INTO revision_queue(topic_id,next_due,interval_days,difficulty) VALUES(?,?,2,'normal')").run(question.topic_id, dueAt);
+  // ULT-008: every answer grows the evidence stream (invariant I-2). The single
+  // write path validates the payload, stamps server-only time (I-3), and applies
+  // projections in the same transaction — a wrong or guessed answer opens a
+  // blameless deviation record for the correction loop (NL3).
+  recordEvidence(db, {
+    kind: "answer",
+    day: currentDay(db),
+    questionId: question.id,
+    topicId: question.topic_id,
+    source: "app",
+    measuredMs: timeMs,
+    payload: { questionId: question.id, selectedAnswer: selected, correct: Boolean(correct), mode, confidence, difficulty: question.difficulty },
+  });
   return {
     ok: true, correct, attemptId,
     correctAnswer: isSpr ? accepted[0] : question.answer_index,

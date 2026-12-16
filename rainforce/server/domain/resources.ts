@@ -1,5 +1,6 @@
 // SAT mock records + curated resources.
 import { now } from "../http/respond.ts";
+import { recordEvidence } from "./evidence.ts";
 
 // Source labels for recorded test scores (ULT-003; invariants I-8/I-11: every
 // score carries its source, and non-adaptive practice is labeled as such).
@@ -24,6 +25,17 @@ export const recordMock = (db: any, body: any) => {
   const domains=body.domainResults&&typeof body.domainResults==="object"?JSON.stringify(body.domainResults):"{}";
   const notes=String(body.notes||"").slice(0,2000);
   db.prepare("UPDATE mock_tests SET rw_score=?,math_score=?,total_score=?,domain_results_json=?,notes=?,source=?,kind=?,submitted_at=? WHERE id=?").run(rw,math,rw+math,domains,notes,source,kind,now(),id);
+  // ULT-008: a recorded checkpoint is a gate event. It grows the evidence stream
+  // (immutable: a re-score is a new record, never a mutation) and projects to
+  // gate_runs. The instrument source lives in the payload; the recording source
+  // is the app write path.
+  const mockRow = db.prepare("SELECT planned_day FROM mock_tests WHERE id=?").get(id) as any;
+  recordEvidence(db, {
+    kind: "gate_score",
+    day: Number(mockRow?.planned_day) || undefined,
+    source: "app",
+    payload: { gateKind: kind, source, total: rw + math, rw, math, mockId: id, notes: notes || null },
+  });
   return { ok: true, mock: db.prepare("SELECT * FROM mock_tests WHERE id=?").get(id) } as const;
 };
 

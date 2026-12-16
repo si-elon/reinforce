@@ -13,6 +13,7 @@ import * as ielts from "./domain/ielts.ts";
 import * as resources from "./domain/resources.ts";
 import * as backup from "./domain/backup.ts";
 import * as campaign from "./domain/campaign.ts";
+import * as evidence from "./domain/evidence.ts";
 import { applyLessonCompletion } from "./domain/learning.ts";
 import { ftsAvailable } from "./db/migrations.ts";
 
@@ -175,6 +176,27 @@ export function buildRouter(db: any, dbPath: string) {
     const result = campaign.recordBaseline(db, body);
     if ((result as any).error) return err((result as any).error, (result as any).status);
     return json(result);
+  });
+
+  // ---- evidence stream (ULT-007: the single insert-only write path) --------
+  // The one HTTP door onto the evidence stream. Per-kind payload validation is
+  // the poka-yoke (400 per kind; 422 for an unknown kind). The route never reads
+  // a client time field — recorded_at/seq/timeMs are server-minted (invariant
+  // I-3), so a client-claimed timestamp or ordering is unrepresentable here.
+  r.route("POST", "/api/evidence", async (ctx) => {
+    const body = await parseBody(ctx.req);
+    const result = evidence.recordEvidence(db, {
+      kind: body.kind,
+      payload: body.payload,
+      day: body.day,
+      blockId: body.blockId,
+      questionId: body.questionId,
+      topicId: body.topicId,
+      skillRefs: body.skillRefs,
+      source: body.source,
+    });
+    if ((result as any).error) return err((result as any).error, (result as any).status);
+    return json(result, 201);
   });
 
   // ---- mocks + resources --------------------------------------------------
