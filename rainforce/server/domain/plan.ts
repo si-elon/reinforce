@@ -125,6 +125,6 @@ export const bootstrap = (db: any) => {
       route: state.last_route, day: Number(state.selected_day), anchor: state.last_anchor,
       openSessions,
     },
-    app: { version: "2.1.0", packVersions: Object.fromEntries((db.prepare("SELECT pack_id, version FROM content_packs").all() as any[]).map((p) => [p.pack_id, p.version])) },
+    app: { version: "2.1.2", packVersions: Object.fromEntries((db.prepare("SELECT pack_id, version FROM content_packs").all() as any[]).map((p) => [p.pack_id, p.version])) },
   };
 };
