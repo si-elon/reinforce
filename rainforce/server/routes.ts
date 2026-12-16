@@ -14,6 +14,7 @@ import * as resources from "./domain/resources.ts";
 import * as backup from "./domain/backup.ts";
 import * as campaign from "./domain/campaign.ts";
 import * as evidence from "./domain/evidence.ts";
+import * as blocks from "./domain/blocks.ts";
 import { applyLessonCompletion } from "./domain/learning.ts";
 import { ftsAvailable } from "./db/migrations.ts";
 
@@ -197,6 +198,64 @@ export function buildRouter(db: any, dbPath: string) {
     });
     if ((result as any).error) return err((result as any).error, (result as any).status);
     return json(result, 201);
+  });
+
+  // ---- Mission Control (ULT-010 / ULT-011 / ULT-012 / ULT-013) ------------
+  // The one next-action projection: the scheduler's pure decision over
+  // today's day-stable snapshot + live evidence state.
+  r.route("GET", "/api/mission", (ctx) => {
+    const day = ctx.url.searchParams.get("day");
+    const d = day ? Number(day) : undefined;
+    const result = blocks.missionAction(db, d, { now: now() });
+    if ((result as any).error) return err((result as any).error, (result as any).status);
+    return json(result);
+  });
+
+  // Block lifecycle: start / answer / close / abort, writing evidence +
+  // block_runs through the single evidence path.
+  r.route("POST", "/api/blocks/start", async (ctx) => {
+    const body = await parseBody(ctx.req);
+    const result = blocks.startBlock(db, String(body?.blockId || ""), now());
+    if ((result as any).error) return err((result as any).error, (result as any).status);
+    return json(result, 201);
+  });
+  r.route("POST", "/api/blocks/:id/answer", async (ctx) => {
+    const body = await parseBody(ctx.req);
+    const result = blocks.answerBlock(db, ctx.params.id, body, now());
+    if ((result as any).error) return err((result as any).error, (result as any).status);
+    return json(result, 201);
+  });
+  r.route("POST", "/api/blocks/:id/close", async (ctx) => {
+    const body = await parseBody(ctx.req);
+    const result = blocks.closeBlock(db, ctx.params.id, body, now());
+    if ((result as any).error) return err((result as any).error, (result as any).status);
+    return json(result, 200);
+  });
+  r.route("POST", "/api/blocks/:id/abort", async (ctx) => {
+    const body = await parseBody(ctx.req);
+    const result = blocks.abortBlock(db, ctx.params.id, String(body?.reason || ""), now());
+    if ((result as any).error) return err((result as any).error, (result as any).status);
+    return json(result, 200);
+  });
+
+  // Logged re-derivation (interrupt): the only sanctioned mid-day plan change.
+  r.route("POST", "/api/plan/rederive", async (ctx) => {
+    const body = await parseBody(ctx.req);
+    const day = ctx.url.searchParams.get("day");
+    const d = day ? Number(day) : undefined;
+    const result = blocks.rederiveDayPlan(db, d, String(body?.trigger || "manual"), String(body?.reason || ""), { now: now() }, Boolean(body?.force));
+    if ((result as any).error) return err((result as any).error, (result as any).status);
+    return json(result, 200);
+  });
+
+  // Andon: stop the line. Always succeeds; stopping is honored, not alarming.
+  r.route("POST", "/api/andon", async (ctx) => {
+    const body = await parseBody(ctx.req);
+    const day = ctx.url.searchParams.get("day");
+    const d = day ? Number(day) : undefined;
+    const result = blocks.recordAndon(db, d, body?.reason, { now: now() });
+    if ((result as any).error) return err((result as any).error, (result as any).status);
+    return json(result, 200);
   });
 
   // ---- mocks + resources --------------------------------------------------

@@ -857,7 +857,158 @@ try {
     db.close();
   }
 
-  console.log('\nPASS: 2.0 gates (slim bootstrap <=25KB, zero-write steady-state boot, v3->v4 migration with pre-upgrade backup, server-authoritative exam timing, SRS v2, FTS search, mistake library, backup v3 with v1/v2 imports, legacy redirects) and the 1.2.2 behavioral contract (fixed 19-day calendar, protected checkpoints, IELTS CRUD + validation, separate score scales, restart persistence, deep routes, reset). ULTRA S0: version single-source, unified route registry, baseline capture (NL8) with posture, source-labeled mock entry (F-mock-entry front door), honest timing (measured windows), registry-only emitter routes. ULTRA S1: v6 evidence stream (single insert-only write path, server-only timestamps, monotonic seq), v5->v6 migration with versioned backup + M0 backfill, seven v5-table writers with rebuild-deterministic projections, policy-core v1 (arc, gate bands, C1-C7, risk-off, load curves) with idempotent version-gated seeding.');
+  // ============================ ULTRA S2 — computed plans + blocks + mission (ULT-010..013)
+  {
+    const sched = await import("../server/domain/scheduler.ts");
+    const blk = await import("../server/domain/blocks.ts");
+
+    const mkState = (o: any = {}): any => ({
+      day: 5, now: "2026-12-17T08:00:00.000Z",
+      baseline: { total: 1310, rw: 660, math: 650, source: "bluebook", at: "2026-12-16" },
+      gateDays: [8, 15], gateRuns: [], openTribunal: 0, dueTopics: 0, vocabDue: 0,
+      admitted: [], closed: [], active: null,
+      capacityMinutes: 480, loadCurve: "A8", recovery: null,
+      ...o,
+    });
+    const clock = { now: "2026-12-17T08:00:00.000Z" };
+
+    // ULT-010 scenario 1: baseline-missing day → gate (baseline_diagnostic), blocked.
+    const s1 = sched.decide(mkState({ day: 1, baseline: null }), clock);
+    assert.equal(s1.kind, "baseline_diagnostic", "day 1 without baseline emits baseline_diagnostic");
+    assert.equal(s1.blocked, true, "baseline gate blocks progression");
+    assert.equal(s1.priorityClass, "gate", "baseline gate is priority class gate");
+    assert.equal(s1.route, "/analytics/mocks", "baseline gate emits a registry route");
+
+    // ULT-010 scenario 2: gate-due day → checkpoint, blocked.
+    const s2 = sched.decide(mkState({ day: 8, gateRuns: [] }), clock);
+    assert.equal(s2.kind, "checkpoint", "gate day without a run emits checkpoint");
+    assert.equal(s2.blocked, true, "checkpoint gate blocks progression");
+    assert.equal(s2.priorityClass, "gate");
+
+    // ULT-010 scenario 3: deviations-pending day → deviation_review.
+    const s3 = sched.decide(mkState({ openTribunal: 3 }), clock);
+    assert.equal(s3.kind, "deviation_review", "open deviations emit deviation_review");
+    assert.equal(s3.priorityClass, "deviation");
+    assert.equal(s3.route, "/revision/mistakes", "deviation review routes to the mistake library");
+
+    // ULT-010 scenario 4: review-due day → review.
+    const s4 = sched.decide(mkState({ dueTopics: 2, vocabDue: 1 }), clock);
+    assert.equal(s4.kind, "review", "due reviews emit review");
+    assert.equal(s4.priorityClass, "review");
+
+    // ULT-010 scenario 5: normal day → plan task.
+    const s5 = sched.decide(mkState({
+      admitted: [{ id: "task-1", kind: "task", title: "Math", why: "w", durationMin: 45, successCriteria: [], route: "/sat/topic/linear-functions/foundation", inputs: {}, protected: false }],
+    }), clock);
+    assert.equal(s5.kind, "task", "normal day emits the next task");
+    assert.equal(s5.priorityClass, "plan", "plan block is priority class plan");
+    assert.equal(s5.blockId, "task-1");
+
+    // ULT-010 scenario 6: recovery day → recovery.
+    const s6 = sched.decide(mkState({ recovery: { active: true, reason: "test" } }), clock);
+    assert.equal(s6.kind, "recovery", "recovery day emits recovery");
+    assert.equal(s6.priorityClass, "recovery");
+
+    // Priority: gate beats deviation beats review beats plan.
+    const s7 = sched.decide(mkState({ day: 8, gateRuns: [], openTribunal: 3, dueTopics: 2 }), clock);
+    assert.equal(s7.priorityClass, "gate", "gate outranks deviation and review");
+
+    // Interrupt handlers are pure and return the re-derivation trigger.
+    assert.equal(sched.andonHandler("tired").trigger, "andon");
+    assert.equal(sched.missedDayHandler().trigger, "missed_day");
+    assert.equal(sched.capacityShortfallHandler().trigger, "capacity");
+    assert.equal(sched.sleepTriggerHandler().trigger, "sleep");
+    assert.equal(sched.recoveryLoadCurve("sleep"), "C5", "sleep trigger uses the lowest load curve");
+    assert.equal(sched.recoveryLoadCurve("andon"), "B6", "andon uses reduced load");
+  }
+
+  // ULT-011: morning derivation + day-stable snapshot + logged re-derivation.
+  {
+    const schema = await import("../server/db/schema.ts");
+    const migrations = await import("../server/db/migrations.ts");
+    const content = await import("../server/db/content.ts");
+    const blocks = await import("../server/domain/blocks.ts");
+    const dbPath = join(temp, "s2-snapshot.sqlite");
+    const db = new Database(dbPath);
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+    schema.ensureBaseSchema(db);
+    await migrations.applyMigrations(db, dbPath);
+    content.loadContent(db);
+    db.prepare("INSERT OR IGNORE INTO days(day_num,date,phase,focus,math_topic_id,reading_topic_id) VALUES(5,'2026-12-16','Foundation','fx','linear-equations','central-ideas')").run();
+    db.prepare("INSERT OR IGNORE INTO topics(id,subject,domain,title,skills_json,prerequisites_json,summary,content_json) VALUES('linear-equations','Math','','x','[]','[]','s','{}')").run();
+    db.prepare(`INSERT OR IGNORE INTO tasks(id,day_num,sort_order,kind,title,description,href,estimate_min,priority,optional)
+      VALUES('s2-task-1',5,999,'task','Task 1','d','/sat/topic/linear-functions/foundation',45,2,0)`).run();
+    const clock = { now: "2026-12-17T08:00:00.000Z" };
+
+    const snap1 = blocks.deriveDayPlan(db, 5, clock);
+    assert.ok(snap1.id && snap1.day === 5 && snap1.trigger === "morning", "morning derivation writes a snapshot");
+    assert.ok(snap1.admitted.length >= 1, "the day admits its task within capacity");
+
+    const snap2 = blocks.getSnapshot(db, 5);
+    assert.equal(snap2.id, snap1.id, "reload mid-day shows the same snapshot (day-stable, F16)");
+    assert.equal(snap2.superseded, 0);
+
+    const mission = blocks.missionAction(db, 5, clock);
+    assert.ok(mission.nextAction && mission.nextAction.route, "mission action carries a route");
+    assert.ok(mission.dayProgress.admitted >= 1, "day progress reports admitted blocks");
+
+    const red = blocks.rederiveDayPlan(db, 5, "andon", "learner stopped the line", clock, true);
+    assert.equal(red.snapshot.trigger, "andon", "re-derivation carries the interrupt trigger");
+    assert.equal(blocks.getSnapshot(db, 5).id, red.snapshot.id, "the new snapshot becomes current");
+    const evCount = Number((db.prepare("SELECT COUNT(*) AS n FROM evidence WHERE kind='rederive'").get() as any).n || 0);
+    assert.equal(evCount, 1, "re-derivation is logged as a rederive evidence event");
+    db.close();
+  }
+
+  // ULT-012: block lifecycle start → answer → close, evidence + block_runs.
+  {
+    const schema = await import("../server/db/schema.ts");
+    const migrations = await import("../server/db/migrations.ts");
+    const content = await import("../server/db/content.ts");
+    const blocks = await import("../server/domain/blocks.ts");
+    const dbPath = join(temp, "s2-lifecycle.sqlite");
+    const db = new Database(dbPath);
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+    schema.ensureBaseSchema(db);
+    await migrations.applyMigrations(db, dbPath);
+    content.loadContent(db);
+    db.prepare("INSERT OR IGNORE INTO days(day_num,date,phase,focus,math_topic_id,reading_topic_id) VALUES(5,'2026-12-16','Foundation','fx','linear-equations','central-ideas')").run();
+    db.prepare("INSERT OR IGNORE INTO topics(id,subject,domain,title,skills_json,prerequisites_json,summary,content_json) VALUES('linear-equations','Math','','x','[]','[]','s','{}')").run();
+    db.prepare("INSERT OR IGNORE INTO questions(id,topic_id,domain,difficulty,stem,choices_json,answer_index,explanation,distractors_json,hints_json,seconds,question_type) VALUES('s2-q1','linear-equations','Math','Easy','s','[\"a\",\"b\"]',0,'e','[]','[]',30,'mcq')").run();
+    db.prepare(`INSERT OR IGNORE INTO tasks(id,day_num,sort_order,kind,title,description,href,estimate_min,priority,optional)
+      VALUES('s2-task-1',5,999,'task','Task 1','d','/sat/topic/linear-functions/foundation',45,2,0)`).run();
+    const clock = { now: "2026-12-17T08:00:00.000Z" };
+    blocks.deriveDayPlan(db, 5, clock); // admit the task to today's snapshot so startBlock recognizes it
+
+    const started = blocks.startBlock(db, "s2-task-1", clock.now);
+    assert.equal(started.ok, true, "startBlock opens a block");
+    assert.equal(started.block.status, "active");
+
+    const double = blocks.startBlock(db, "s2-task-1", clock.now);
+    assert.equal(double.status, 409, "a second start while active is rejected (admission control)");
+
+    const answered = blocks.answerBlock(db, "s2-task-1", { questionId: "s2-q1", selectedAnswer: "0", correct: true, mode: "learning" }, clock.now);
+    assert.equal(answered.ok, true, "answerBlock records an answer");
+
+    const closed = blocks.closeBlock(db, "s2-task-1", { status: "completed", actualMin: 40, actualItems: 16, successCriteria: ["done"] }, clock.now);
+    assert.equal(closed.ok, true, "closeBlock closes the block");
+    assert.equal(closed.block.status, "completed");
+
+    const run = db.prepare("SELECT * FROM block_runs WHERE id='blk_s2-task-1'").get() as any;
+    assert.ok(run, "block_runs row is written");
+    assert.equal(run.status, "closed", "block_runs reaches closed");
+    assert.equal(run.actual_min, 40, "honest measured duration is stored");
+    assert.equal(JSON.parse(run.success_json || "[]").length, 1, "success criteria outcome is stored");
+
+    const evCount = Number((db.prepare("SELECT COUNT(*) AS n FROM evidence WHERE block_id='s2-task-1'").get() as any).n || 0);
+    assert.ok(evCount >= 3, "started/answered/closed each grow the evidence stream");
+
+    const notActive = blocks.answerBlock(db, "s2-task-2", { questionId: "s2-q1", selectedAnswer: "0", correct: true, mode: "learning" }, clock.now);
+    assert.equal(notActive.status, 409, "answering a non-active block is rejected");
+    db.close();
+  }
+
+  console.log('\nPASS: 2.0 gates (slim bootstrap <=25KB, zero-write steady-state boot, v3->v4 migration with pre-upgrade backup, server-authoritative exam timing, SRS v2, FTS search, mistake library, backup v3 with v1/v2 imports, legacy redirects) and the 1.2.2 behavioral contract (fixed 19-day calendar, protected checkpoints, IELTS CRUD + validation, separate score scales, restart persistence, deep routes, reset). ULTRA S0: version single-source, unified route registry, baseline capture (NL8) with posture, source-labeled mock entry (F-mock-entry front door), honest timing (measured windows), registry-only emitter routes. ULTRA S1: v6 evidence stream (single insert-only write path, server-only timestamps, monotonic seq), v5->v6 migration with versioned backup + M0 backfill, seven v5-table writers with rebuild-deterministic projections, policy-core v1 (arc, gate bands, C1-C7, risk-off, load curves) with idempotent version-gated seeding. ULTRA S2: pure scheduler decide() with priority classes gate>deviation>review>plan>recovery and admission control; morning derivation + day-stable snapshots + logged re-derivation; block lifecycle start/answer/close writing evidence + block_runs.');
 } catch(error) {
   console.error('\nFAIL:',error);process.exitCode=1;
 } finally {

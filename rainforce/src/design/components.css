@@ -183,3 +183,35 @@ th.sortable { cursor: pointer; user-select: none; }
 
 .divider { border: 0; border-top: 1px solid var(--line); margin: var(--sp-4) 0; }
 .responsive-iframe, .not-provided { display: none; }
+
+/* ---- Mission Control (ULT-013) ---- */
+.mission-surface { display: flex; flex-direction: column; gap: var(--sp-4); }
+.mission-day-header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
+.mission-day-header .day-number { font-size: var(--text-xl); font-weight: 700; color: var(--ink); }
+.mission-day-header .phase-chip { font-size: var(--text-xs); padding: 2px var(--sp-2); border-radius: 999px; background: var(--surface-3); color: var(--ink-2); border: 1px solid var(--line); }
+
+.mission-card { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; display: flex; flex-direction: column; }
+.mission-card.blocked { border-color: var(--warning); background: color-mix(in srgb, var(--warning) 8%, transparent); }
+.mission-card.recovery { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.mission-card.complete { border-color: var(--success); background: color-mix(in srgb, var(--success) 8%, transparent); }
+.mission-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-4) var(--sp-4) 0; }
+.mission-card-head .kicker { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.mission-card-body { padding: 0 var(--sp-4) var(--sp-4); }
+.mission-card-title { font-size: var(--text-lg); font-weight: 700; color: var(--ink); margin: 0 0 var(--sp-2) 0; line-height: 1.25; }
+.mission-card-why { font-size: var(--text-sm); color: var(--ink-2); margin: 0 0 var(--sp-3) 0; line-height: 1.4; }
+.mission-card-meta { display: flex; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-3); }
+.mission-card-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; padding: 0 var(--sp-4) var(--sp-4); border-top: 1px solid var(--line); }
+.mission-card-fallback { margin-top: var(--sp-2); font-size: var(--text-xs); color: var(--muted); padding: 0 var(--sp-4) var(--sp-4); }
+
+.day-progress, .mark-strip, .due-glance { display: flex; flex-direction: column; gap: var(--sp-2); }
+.day-progress-head, .mark-strip-head, .due-glance-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.day-progress-bar { height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.day-progress-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; transition: width var(--t-med) var(--ease); }
+.day-progress-bar.deferred > span { background: var(--warning); }
+.day-progress-bar.recovery > span { background: var(--accent); }
+
+.andon-btn { position: relative; overflow: hidden; }
+.andon-btn .andon-label { font-weight: 700; letter-spacing: 0.02em; }
+.recovery-banner { border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--ink); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); display: flex; gap: var(--sp-3); align-items: flex-start; }
+.recovery-banner .kicker { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); font-weight: 700; margin: 0 0 var(--sp-1) 0; }
+.recovery-banner .small { font-size: var(--text-sm); color: var(--ink-2); line-height: 1.4; }
