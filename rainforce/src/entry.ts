@@ -15,37 +15,50 @@ import { RevisionPage, VocabularyPage, MistakesPage } from "./pages/revision/Rev
 import { IeltsOverviewPage, IeltsModulePage, IeltsMissionPage, IeltsAssessmentsPage, IeltsProgressPage } from "./pages/ielts/Ielts.ts";
 import { AnalyticsPage, MocksPage, HistoryPage } from "./pages/analytics/Analytics.ts";
 import { DataPage, InspectPage, ResourcesPage, SettingsPage } from "./pages/data/Data.ts";
+import { ROUTES } from "./shared/routes.ts";
 
-// ---- route registration (single source of truth for the 22-route IA).
-// Static paths precede parametrized siblings in each family.
-register("/plan", "Plan", () => PlanPage(), "The 19-day campaign spine");
-register("/plan/day/:n", "Plan · Day", ({ n }) => DayDetailPage({ n }), "Day detail");
-register("/", "Overview", () => OverviewPage(), "What do I do now");
-register("/sat/overview", "SAT Workspace", () => SatOverviewPage(), "Digital SAT position");
-register("/sat/math", "SAT · Math", () => SatIndexPage({ subject: "math" }), "Math topics");
-register("/sat/reading-writing", "SAT · Reading & Writing", () => SatIndexPage({ subject: "rw" }), "R&W topics");
-register("/sat/desmos", "SAT · Desmos mini-course", () => DesmosIndexPage(), "Calculator skills");
-register("/sat/desmos/:id", "SAT · Desmos lesson", ({ id }) => DesmosLessonPage({ id }), "Lesson");
-register("/sat/progress", "SAT Progress", () => SatProgressPage(), "SAT-only mastery map");
-register("/sat/topic/:topicId/:page", "SAT · Topic lesson", ({ topicId, page }) => TopicLessonPage({ topicId, page }), "Lesson + on-page completion");
-register("/ielts/assessments", "IELTS · Assessments", () => IeltsAssessmentsPage(), "Band tracker");
-register("/ielts/progress", "IELTS Progress", () => IeltsProgressPage(), "Band history");
-register("/ielts/mission/:day", "IELTS · Mission", ({ day }) => IeltsMissionPage({ day }), "Fixed mission");
-register("/ielts", "IELTS Workspace", () => IeltsOverviewPage(), "IELTS Academic position");
-register("/ielts/:module", "IELTS · Module", ({ module }) => IeltsModulePage({ module }), "Module lessons");
-register("/practice/exam", "Examination Center", () => ExamCenterPage(), "Timed module simulator");
-register("/practice/session/:id", "Practice · Session", ({ id }) => SessionRunnerPage({ id }), "Resumable session");
-register("/practice", "Practice", () => PracticePage(), "Question sets");
-register("/revision/vocabulary", "Revision · Vocabulary", () => VocabularyPage(), "380-word deck");
-register("/revision/mistakes", "Revision · Mistakes", () => MistakesPage(), "Mistake library");
-register("/revision", "Revision", () => RevisionPage(), "Spaced repetition hub");
-register("/analytics/mocks", "Analytics · Mocks", () => MocksPage(), "Checkpoints & bands");
-register("/analytics/history", "Analytics · History", () => HistoryPage(), "Attempt log");
-register("/analytics", "Analytics", () => AnalyticsPage(), "Performance, honestly");
-register("/resources", "Resources", () => ResourcesPage(), "Curated links");
-register("/data/inspect", "Data · Inspect", () => InspectPage(), "Integrity & counts");
-register("/data", "Data", () => DataPage(), "Import/export/inspect");
-register("/settings", "Settings", () => SettingsPage(), "Campaign & appearance");
+// ---- route registration (driven by the single registry export in
+// src/shared/routes.ts — invariant I-1; CI diffs engine-emitted routes
+// against that same table). Static paths precede parametrized siblings in
+// each family; the registry preserves that order. Render bindings are keyed
+// by path and fail fast if a registry entry lacks one, so the table and the
+// router can never drift silently.
+const RENDER: Record<string, (params: Record<string, string>) => any> = {
+  "/plan": () => PlanPage(),
+  "/plan/day/:n": ({ n }) => DayDetailPage({ n }),
+  "/": () => OverviewPage(),
+  "/sat": () => SatOverviewPage(),
+  "/sat/math": () => SatIndexPage({ subject: "math" }),
+  "/sat/reading-writing": () => SatIndexPage({ subject: "rw" }),
+  "/sat/desmos": () => DesmosIndexPage(),
+  "/sat/desmos/:id": ({ id }) => DesmosLessonPage({ id }),
+  "/sat/progress": () => SatProgressPage(),
+  "/sat/topic/:topicId/:page": ({ topicId, page }) => TopicLessonPage({ topicId, page }),
+  "/ielts/assessments": () => IeltsAssessmentsPage(),
+  "/ielts/progress": () => IeltsProgressPage(),
+  "/ielts/mission/:day": ({ day }) => IeltsMissionPage({ day }),
+  "/ielts": () => IeltsOverviewPage(),
+  "/ielts/:module": ({ module }) => IeltsModulePage({ module }),
+  "/practice/exam": () => ExamCenterPage(),
+  "/practice/session/:id": ({ id }) => SessionRunnerPage({ id }),
+  "/practice": () => PracticePage(),
+  "/revision/vocabulary": () => VocabularyPage(),
+  "/revision/mistakes": () => MistakesPage(),
+  "/revision": () => RevisionPage(),
+  "/analytics/mocks": () => MocksPage(),
+  "/analytics/history": () => HistoryPage(),
+  "/analytics": () => AnalyticsPage(),
+  "/resources": () => ResourcesPage(),
+  "/data/inspect": () => InspectPage(),
+  "/data": () => DataPage(),
+  "/settings": () => SettingsPage(),
+};
+
+for (const spec of ROUTES) {
+  const render = RENDER[spec.path];
+  if (!render) throw new Error(`Route registry entry ${spec.path} has no render binding in entry.ts.`);
+  register(spec.path, spec.title, render, spec.sub);
+}
 
 // ---- render loop ----
 const page = signal<any>(null);

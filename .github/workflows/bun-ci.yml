@@ -24,6 +24,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+      - name: Route registry consistency gate (ULTRA S0)
+        run: |
+          cd rainforce
+          bun run scripts/consistency-check.ts
       - name: Build and test using Bun
         run: |
           cd rainforce

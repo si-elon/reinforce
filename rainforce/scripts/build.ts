@@ -28,12 +28,24 @@ if (!existsSync("node_modules")) {
 
 await mkdir("public/assets", { recursive: true });
 
+// Version single-source (ULT-001): package.json is the only place the version
+// is written; the build injects it into the client bundle so no fallback
+// string can live in src/. The server reads the same file (server/domain/
+// plan.ts bootstrap), so /api/bootstrap, Settings About, and the AppShell
+// footer always show the same version.
+const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
+if (!pkg.version) {
+  console.error("package.json has no version field; refusing to build with an unknown app version.");
+  process.exit(1);
+}
+
 const result = await Bun.build({
   entrypoints: ["src/entry.ts"],
   target: "browser",
   outdir: "public/assets",
   naming: { entry: "app.js" },
   minify: true,
+  define: { __RF_APP_VERSION__: JSON.stringify(pkg.version) },
 });
 if (!result.success) {
   for (const log of result.logs) console.error(log);

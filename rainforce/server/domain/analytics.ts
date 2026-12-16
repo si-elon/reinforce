@@ -3,6 +3,7 @@
 // enforced at the data layer: every percentage carries its n.
 import { now } from "../http/respond.ts";
 import { topicRows } from "./learning.ts";
+import { MOCK_SOURCES } from "./resources.ts";
 
 const all = (db:any, sql:string,...args:any[]) => db.prepare(sql).all(...args);
 const get = (db:any, sql:string,...args:any[]) => db.prepare(sql).get(...args);
@@ -147,6 +148,8 @@ export const history = (db: any, url: URL) => {
 };
 
 export const mocks = (db: any) => {
-  const rows = all(db,"SELECT id,planned_day,test_date,rw_score,math_score,total_score,domain_results_json,notes,submitted_at FROM mock_tests ORDER BY id") as any[];
-  return { mocks: rows.map((m) => ({ ...m, domainResults: JSON.parse(m.domain_results_json || "{}") })) };
+  const rows = all(db,"SELECT id,planned_day,test_date,rw_score,math_score,total_score,domain_results_json,notes,kind,source,submitted_at FROM mock_tests ORDER BY id") as any[];
+  // sources: the server-side source vocabulary (domain/resources.ts), so the
+  // score-entry form renders the same labels the write path validates (I-8).
+  return { mocks: rows.map((m) => ({ ...m, domainResults: JSON.parse(m.domain_results_json || "{}") })), sources: MOCK_SOURCES };
 };

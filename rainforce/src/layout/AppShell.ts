@@ -2,10 +2,11 @@
 // palette trigger), command palette (Ctrl+K), offline banner, breadcrumbs.
 import { html } from "htm/preact";
 import { effect } from "@preact/signals";
-import { route, navOpen, booted, saveState, themeMode, setTheme, boot, markSaving, markSaved } from "../state/store.ts";
+import { route, navOpen, booted, saveState, themeMode, setTheme, markSaving, markSaved } from "../state/store.ts";
 import { navigate } from "../router.ts";
 import { Icon, IconButton, ToastRoot, Spinner } from "../ui/index.ts";
 import { apiGet } from "../api/client.ts";
+import { APP_VERSION } from "../shared/version.ts";
 import { signal } from "@preact/signals";
 
 const NAV = [
@@ -107,7 +108,7 @@ export function AppShell({ page }: { page: any }) {
             </button>`)}
         </div>`)}
       <div style=${"margin-top:auto"} class="row small muted">
-        <span>v${(boot.value?.app?.version as string) || "2.1.2"} · local-first</span>
+        <span>v${APP_VERSION} · local-first</span>
       </div>
     </aside>
     ${navOpen.value ? html`<button class="nav-scrim" aria-label="Close navigation" onClick=${() => (navOpen.value = false)}></button>` : null}

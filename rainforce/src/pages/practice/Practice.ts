@@ -77,6 +77,9 @@ const verdict = signal<any>(null);
 const finished = signal<any>(null);
 const sessBusy = signal(false);
 const confidence = signal<string>("sure");
+// Last question announced to the server per session ("${id}:${questionId}").
+// Plain module state, not a signal: the beacon is a side effect, not UI.
+let lastShownKey = "";
 
 export function SessionRunnerPage({ id }: { id: string }) {
   if (sess.value.id !== id) {
@@ -102,6 +105,17 @@ export function SessionRunnerPage({ id }: { id: string }) {
   if (!questions.length) return EmptyState({ title: "Empty session", action: Button({ children: "New session", onClick: () => navigate("/practice") }) });
 
   const q = questions[idx.value];
+  // ULT-004: announce the displayed question so the server can measure the
+  // attempt window (shown -> submitted) with its own clock. Fire-and-forget:
+  // a missed beacon degrades the window to the server's fallback anchor —
+  // it never fabricates a duration, and no client time field is sent.
+  if (q) {
+    const key = `${id}:${q.id}`;
+    if (lastShownKey !== key) {
+      lastShownKey = key;
+      apiPost(`/api/practice/sessions/${id}/shown`, { questionId: q.id }).catch(() => {});
+    }
+  }
   const isExam = session.mode === "exam";
   const answeredCount = sess.value.data.answered?.length || 0;
   const choiceEls = (q.choices || []).map((c: string, i: number) => {
@@ -116,7 +130,7 @@ export function SessionRunnerPage({ id }: { id: string }) {
     if (!selected.value) return toast("Select or enter an answer first", "err");
     sessBusy.value = true;
     try {
-      const res = await apiPost<any>("/api/practice/sessions/" + id + "/attempt", { questionId: q.id, selectedAnswer: selected.value, mode: session.mode, timeMs: 30000, confidence: confidence.value });
+      const res = await apiPost<any>("/api/practice/sessions/" + id + "/attempt", { questionId: q.id, selectedAnswer: selected.value, mode: session.mode, confidence: confidence.value });
       verdict.value = res;
       const refreshed = await apiGet("/api/practice/sessions/" + id);
       sess.value = { id, loading: false, data: refreshed, error: null };

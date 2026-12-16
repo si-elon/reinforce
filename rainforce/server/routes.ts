@@ -12,6 +12,7 @@ import * as analytics from "./domain/analytics.ts";
 import * as ielts from "./domain/ielts.ts";
 import * as resources from "./domain/resources.ts";
 import * as backup from "./domain/backup.ts";
+import * as campaign from "./domain/campaign.ts";
 import { applyLessonCompletion } from "./domain/learning.ts";
 import { ftsAvailable } from "./db/migrations.ts";
 
@@ -91,6 +92,15 @@ export function buildRouter(db: any, dbPath: string) {
     if ((result as any).error) return err((result as any).error, (result as any).status);
     return json(result);
   });
+  // ULT-004: the client announces the question it is displaying (an event,
+  // never a duration); the server stamps it with its own clock so attempt
+  // windows are measured, not client-claimed.
+  r.route("POST", "/api/practice/sessions/:id/shown", async (ctx) => {
+    const body = await parseBody(ctx.req);
+    const result = sessions.sessionShown(db, Number(ctx.params.id), body);
+    if ((result as any).error) return err((result as any).error, (result as any).status);
+    return json(result);
+  });
   r.route("GET", "/api/practice/mistakes", (ctx) => json(practice.mistakesFeed(db, ctx.url)));
 
   // ---- revision -----------------------------------------------------------
@@ -156,6 +166,15 @@ export function buildRouter(db: any, dbPath: string) {
     if (!db.prepare("SELECT id FROM ielts_assessments WHERE id=?", ).get(id)) return err("IELTS assessment not found.", 404);
     ielts.deleteAssessment(db, id);
     return json({ ok: true });
+  });
+
+  // ---- campaign core: baseline capture (ULT-002 / NL8) ---------------------
+  r.route("GET", "/api/campaign/baseline", () => json(campaign.readBaseline(db)));
+  r.route("POST", "/api/campaign/baseline", async (ctx) => {
+    const body = await parseBody(ctx.req);
+    const result = campaign.recordBaseline(db, body);
+    if ((result as any).error) return err((result as any).error, (result as any).status);
+    return json(result);
   });
 
   // ---- mocks + resources --------------------------------------------------
