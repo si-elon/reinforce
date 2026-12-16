@@ -1,10 +1,12 @@
 # Rainforce Unified Study System
 
-A private, local-first Rainforce SAT + IELTS Academic learning application. It keeps SAT and IELTS Academic in one application, with guided IELTS lessons, fixed missions, official/partner external practice links, resource references, and manual assessment tracking alongside the existing SAT curriculum, vocabulary, revision, analytics, and local persistence. Version 2.1.1 is a data-only calendar re-anchor on the 2.x multi-page, multi-workspace system (22-route IA with SAT and IELTS workspaces, server-side practice/exam sessions, adaptive vocabulary spacing, FTS search, decomposed analytics, and a data inspector) — with every existing study record preserved.
+A private, local-first Rainforce SAT + IELTS Academic learning application. It keeps SAT and IELTS Academic in one application, with guided IELTS lessons, fixed missions, official/partner external practice links, resource references, and manual assessment tracking alongside the existing SAT curriculum, vocabulary, revision, analytics, and local persistence. Version 2.1.2 is the planning-milestone release on the 2.x multi-page, multi-workspace system: the Mission Control re-conception package has landed under `.planning/rainforce-ultimate/`, every version string is unified, and runtime behavior is unchanged from 2.1.1 — with every existing study record preserved.
 
-## What is new in 2.1.1
+## What is new in 2.1.2
 
-- Data-only calendar re-anchor: campaign start moved to 2026-12-12 (today), SAT appointment/deadline to 2026-12-31, IELTS appointment to 2027-01-04; day numbers, phases, checkpoints, and block structure unchanged.
+- **Planning milestone:** the Rainforce 2.1.2 "Mission Control" re-conception package has landed under `.planning/rainforce-ultimate/` — 14 files carrying the full loop census, paradigm rotation, rival review, three stress-tested concepts, the ultimate design (12 invariants, 21 failure modes, four 10x moves), the data-preserving migration plan, and the 23-task implementation roadmap for the next engine build.
+- **Unified version strings:** package.json, both READMEs, the bootstrap payload, and the UI fallbacks now all report one version, fixing the 2.0.0/2.1.0/2.1.1 disagreement.
+- **Runtime unchanged:** application behavior is identical to 2.1.1; the engine build (baseline capture, honest timing, scored gates, computed plans) follows the landed roadmap.
 
 ## What is included (2.0 highlights first)
 

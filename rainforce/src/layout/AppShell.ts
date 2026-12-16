@@ -107,7 +107,7 @@ export function AppShell({ page }: { page: any }) {
             </button>`)}
         </div>`)}
       <div style=${"margin-top:auto"} class="row small muted">
-        <span>v${(boot.value?.app?.version as string) || "2.0.0"} · local-first</span>
+        <span>v${(boot.value?.app?.version as string) || "2.1.2"} · local-first</span>
       </div>
     </aside>
     ${navOpen.value ? html`<button class="nav-scrim" aria-label="Close navigation" onClick=${() => (navOpen.value = false)}></button>` : null}
