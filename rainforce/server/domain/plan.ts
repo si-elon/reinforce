@@ -103,11 +103,10 @@ export const nextAction = (db: any, dayNum?: number) => {
     };
   }
   if (openTribunal > 0) {
-    // ULT-005: emit only registry routes (invariant I-1). The dedicated
-    // deviation-review surface (/review/deviations) lands with the S3
-    // correction loop (ULT-015); until then the tribunal branch points at
-    // the mistake library, flagged as an interim surface.
-    return { day, kind:'tribunal', blockId:`tribunal-day-${day}`, title:'Clear tribunal queue', why:`${openTribunal} open tribunal item(s) need cause/correction/re-quiz before new volume. Interim surface: the mistake library stands in until the dedicated deviation review ships.`, durationMin:30, quota:{ items: Math.min(10, openTribunal) }, successCriteria:['Record cause + correction rule','Re-quiz missed items','Close only after 2 clean hard solves on 2 rungs'], route:'/revision/mistakes', inputs:{ openTribunal } };
+    // ULT-015: the dedicated deviation-review surface (/review/deviations)
+    // handles cause + correction rule + re-quiz with the exit rule. The
+    // mistake library remains the legacy archive, not the correction surface.
+    return { day, kind:'tribunal', blockId:`tribunal-day-${day}`, title:'Clear deviation queue', why:`${openTribunal} open deviation(s) need cause, correction rule, and re-quiz before new volume.`, durationMin:30, quota:{ items: Math.min(10, openTribunal) }, successCriteria:['Record cause + correction rule','Re-quiz missed items','Close only after 2 clean hard solves on 2 rungs'], route:'/review/deviations', inputs:{ openTribunal } };
   }
   if (dueTopics + vocabDue > 0) {
     return { day, kind:'review', blockId:`review-day-${day}`, title:'Clear due reviews (SRS)', why:`${dueTopics} topic reviews and ${vocabDue} vocab items are due.`, durationMin:30, quota:{ items: dueTopics + vocabDue }, successCriteria:['Complete due reviews first','Log misses as error events'], route:vocabDue>0 ? '/revision/vocabulary?due=true' : '/revision', inputs:{ dueTopics, vocabDue } };

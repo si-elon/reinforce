@@ -16,6 +16,7 @@
 // closure events land with S3 (ULT-015/016); decision columns stay null here and
 // the full payload is preserved on gate_runs so the decision is recomputable.
 import type { EvidenceRow } from "./evidence.ts";
+import { gateBandsFor, decideBand } from "./gates.ts";
 
 const parsePayload = (json: string): any => {
   try { return JSON.parse(json); } catch { return {}; }
@@ -54,25 +55,82 @@ export function applyEvidenceProjection(db: any, row: EvidenceRow): void {
 // ---- answer → deviation capture (NL3) + skill_state ------------------------
 function projectAnswer(db: any, row: EvidenceRow) {
   const payload = parsePayload(row.payload_json);
-  // Deviation capture on wrong/guess (roadmap ULT-008): a wrong answer or a
-  // guessed answer opens a blameless deviation record for the correction loop.
   const isWrong = payload.correct === false;
   const isGuess = payload.confidence === "guess";
-  if (isWrong || isGuess) {
-    const errorType = isWrong && isGuess ? "wrong_and_guess" : isWrong ? "wrong_answer" : "guess";
-    db.prepare(`INSERT OR REPLACE INTO error_events(id, created_at, day, block_id, skill_node_id, content_ref, source, error_type, cause, correction_rule, chosen, correct, confidence, severity, status)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open')`)
-      .run(`err_${row.id}`, row.recorded_at, row.day, row.block_id, row.topic_id, row.question_id, row.source, errorType,
-        typeof payload.cause === "string" ? payload.cause : null,
-        typeof payload.correctionRule === "string" ? payload.correctionRule : null,
-        typeof payload.selectedAnswer === "string" ? payload.selectedAnswer : null,
-        payload.correct === false ? 0 : 1,
-        typeof payload.confidence === "string" ? payload.confidence : null, 1);
-    db.prepare(`INSERT OR REPLACE INTO tribunal_items(id, error_event_id, skill_node_id, rung, clean_streak, next_requiz_at, last_result, status, created_at, updated_at)
-      VALUES(?,?,?,1,0,?,NULL,'open',?,?)`)
-      .run(`trib_${row.id}`, `err_${row.id}`, row.topic_id, addDays(row.recorded_at, 2), row.recorded_at, row.recorded_at);
+
+  // A re-quiz answer (payload.requiz === true) feeds the exit-rule engine:
+  // 2 clean solves across 2 rungs at hard/equivalent tier closes the deviation;
+  // a miss resets the streak. Deviation capture on wrong/guess is skipped for
+  // re-quiz answers so a single tribunal item is updated, not duplicated.
+  if (payload.requiz === true) {
+    projectRequiz(db, row);
+  } else if (isWrong || isGuess) {
+    projectDeviationCapture(db, row);
   }
   recomputeSkillState(db, row.topic_id);
+}
+
+// A wrong or guessed answer opens a blameless deviation record (roadmap
+// ULT-008): the correction loop's tribunal item starts at rung 1, streak 0.
+function projectDeviationCapture(db: any, row: EvidenceRow) {
+  const payload = parsePayload(row.payload_json);
+  const errorType = payload.confidence === "guess" && payload.correct === false ? "wrong_and_guess"
+    : payload.correct === false ? "wrong_answer" : "guess";
+  db.prepare(`INSERT OR REPLACE INTO error_events(id, created_at, day, block_id, skill_node_id, content_ref, source, error_type, cause, correction_rule, chosen, correct, confidence, severity, status)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open')`)
+    .run(`err_${row.id}`, row.recorded_at, row.day, row.block_id, row.topic_id, row.question_id, row.source, errorType,
+      typeof payload.cause === "string" ? payload.cause : null,
+      typeof payload.correctionRule === "string" ? payload.correctionRule : null,
+      typeof payload.selectedAnswer === "string" ? payload.selectedAnswer : null,
+      payload.correct === false ? 0 : 1,
+      typeof payload.confidence === "string" ? payload.confidence : null, 1);
+  db.prepare(`INSERT OR REPLACE INTO tribunal_items(id, error_event_id, skill_node_id, rung, clean_streak, next_requiz_at, last_result, status, created_at, updated_at)
+    VALUES(?,?,?,1,0,?,NULL,'open',?,?)`)
+    .run(`trib_${row.id}`, `err_${row.id}`, row.topic_id, addDays(row.recorded_at, 2), row.recorded_at, row.recorded_at);
+}
+
+// Exit-rule engine for a re-quiz answer (ULT-015). Deterministic: the same
+// answer stream always yields the same tribunal state (wipe→rebuild identical).
+//   clean   → clean_streak++; first clean advances to rung 2; a second clean on
+//             rung 2 closes the deviation (2 clean / 2 rungs).
+//   miss    → clean_streak = 0 (the streak resets); the item stays open.
+function projectRequiz(db: any, row: EvidenceRow) {
+  const payload = parsePayload(row.payload_json);
+  const tribunalId = typeof payload.tribunalItemId === "string" ? payload.tribunalItemId : null;
+  if (!tribunalId) return;
+  const trib = db.prepare("SELECT * FROM tribunal_items WHERE id=?").get(tribunalId) as any;
+  if (!trib || String(trib.status) === "closed") return;
+
+  const correct = payload.correct === true;
+  const streak = Number(trib.clean_streak || 0);
+  const rung = Number(trib.rung || 1);
+  let newStreak = 0, newRung = rung, status = "open", lastResult = null, nextRequiz = null;
+
+  if (correct) {
+    newStreak = streak + 1;
+    lastResult = "clean";
+    if (newStreak === 1) {
+      // First clean: advance to the next rung; the learner must return for the
+      // second clean on a later rung (SRS spacing enforces the gap).
+      newRung = Math.max(rung, 2);
+      nextRequiz = addDays(row.recorded_at, 2);
+    } else if (newRung >= 2) {
+      // Second clean on rung 2+: 2 clean across 2 rungs → closed.
+      status = "closed";
+      nextRequiz = null;
+    } else {
+      nextRequiz = addDays(row.recorded_at, 2);
+    }
+  } else {
+    // A miss resets the streak; the item stays open on its current rung.
+    newStreak = 0;
+    lastResult = "miss";
+    nextRequiz = addDays(row.recorded_at, 2);
+  }
+
+  db.prepare(`UPDATE tribunal_items SET clean_streak=?, rung=?, last_result=?, status=?, updated_at=?, next_requiz_at=?
+    WHERE id=?`)
+    .run(newStreak, newRung, lastResult, status, row.recorded_at, nextRequiz, tribunalId);
 }
 
 function projectDeviation(db: any, row: EvidenceRow) {
@@ -120,16 +178,22 @@ function recomputeSkillState(db: any, topicId: string | null) {
 // ---- gate_score → gate_runs (immutable record per gate event) --------------
 function projectGateScore(db: any, row: EvidenceRow) {
   const payload = parsePayload(row.payload_json);
-  // passed/band/contingency stay null in S1: the band decision is policy-driven
-  // and lands with S3 (ULT-016). The full payload is preserved so the decision
-  // is recomputable from the stream.
+  // ULT-016: the band decision is computed from policy bands at score time and
+  // stored on the gate_runs row at creation. gate_runs is immutable — a re-score
+  // is a new record, never a mutation (I-18). Bands are read from policy data,
+  // never hard-coded here.
+  const gateKind = payload.gateKind ?? "checkpoint";
+  const bands = gateBandsFor(db, row.day ?? 1, gateKind).bands;
+  const decision = decideBand(Number.isInteger(payload.total) ? payload.total : null, bands);
   db.prepare(`INSERT OR REPLACE INTO gate_runs(id, day, gate_kind, source, total_score, rw_score, math_score, passed, band, contingency, notes, payload_json, created_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(`gate_${row.id}`, row.day, payload.gateKind ?? null, payload.source ?? null,
+    .run(`gate_${row.id}`, row.day, gateKind, payload.source ?? null,
       Number.isInteger(payload.total) ? payload.total : null,
       Number.isInteger(payload.rw) ? payload.rw : null,
       Number.isInteger(payload.math) ? payload.math : null,
-      null, null, null,
+      decision.passed ? 1 : 0,
+      decision.band,
+      decision.contingency,
       typeof payload.notes === "string" ? payload.notes : null,
       row.payload_json, row.recorded_at);
 }

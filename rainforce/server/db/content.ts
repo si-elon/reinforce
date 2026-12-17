@@ -3,7 +3,7 @@
 // version shipping in the code. Steady-state boots therefore perform zero
 // content writes (the 5.2 s boot fix). Pack upgrades are single transactions,
 // idempotent, and safe across crashes.
-import { REGISTRY } from "../../content/packs.ts";
+import { REGISTRY, assertProvenRuleSatisfiable } from "../../content/packs.ts";
 import { now, dayDate, slug } from "./schema.ts";
 
 export function loadContent(db: any): { seeded: string[] } {
@@ -13,6 +13,7 @@ export function loadContent(db: any): { seeded: string[] } {
     if (row && Number(row.version) === pack.version) continue; // steady state — skip
     db.transaction(() => {
       pack.seed({ db, now, dayDate, slug });
+      if (pack.kind === "exam") assertProvenRuleSatisfiable(db);
       db.prepare(`INSERT INTO content_packs(pack_id, version, kind, installed_at) VALUES(?,?,?,?)
         ON CONFLICT(pack_id) DO UPDATE SET version=excluded.version, kind=excluded.kind, installed_at=excluded.installed_at`)
         .run(pack.id, pack.version, pack.kind, now());

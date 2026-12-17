@@ -28,7 +28,7 @@ export type SeedHelpers = {
 export const REGISTRY: Pack[] = [
   {
     id: "sat-core",
-    version: 2,
+    version: 3,
     kind: "exam",
     seed(h) {
       seedSatCore(h);
@@ -171,3 +171,19 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?)`);
 // IELTS statics exported for the API layer (bootstrap-era contract preserved
 // for the ielts overview endpoint; served from memory, never from the DB).
 export const IELTS_CONTENT = { IELTS_PILLARS, IELTS_ACTIONS, IELTS_MISSIONS, IELTS_RESOURCES, IELTS_CRITERIA, IELTS_LESSONS };
+
+// I-9 seed-time assertion (ULT-017): every topic's mastery→proven rule must be
+// satisfiable — each topic must carry at least one Hard question. A topic with
+// no Hard item makes "proven" unreachable, which this build treats as a
+// seed-time failure rather than shipping an unfair rule (task_plan invariant I-9).
+export const assertProvenRuleSatisfiable = (db: any) => {
+  const topics = db.prepare("SELECT id, subject, title FROM topics ORDER BY id").all() as any[];
+  const missing: string[] = [];
+  for (const t of topics) {
+    const n = Number((db.prepare("SELECT COUNT(*) AS n FROM questions WHERE topic_id=? AND difficulty='Hard'").get(t.id) as any).n || 0);
+    if (n === 0) missing.push(`${t.subject} · ${t.title} (${t.id})`);
+  }
+  if (missing.length) throw new Error(
+    `I-9 violated: the following topics have no Hard item, so the proven rule is unsatisfiable: ${missing.join("; ")}.`
+  );
+};

@@ -62,7 +62,10 @@ export const recordAttempt = (db: any, body: any, measuredMs?: number) => {
   const retention = rows.first_at && rows.last_at && (new Date(rows.last_at).getTime() - new Date(rows.first_at).getTime() >= 86400000);
   let status = "practised", masteredAt: string | null = null;
   const existing = db.prepare("SELECT lesson_completed_at FROM mastery WHERE topic_id=?").get(question.topic_id) as any;
-  if (existing?.lesson_completed_at && n >= 6 && c / n >= 0.85 && hard >= 1 && retention) { status = "mastered"; masteredAt = now(); }
+  // ULT-017: the "mastered" label becomes "proven" — a fair, evidence-based
+  // rule satisfiable for every topic now that every topic carries at least one
+  // hard item (invariant I-9). Unreachable "mastered" is replaced by "proven".
+  if (existing?.lesson_completed_at && n >= 6 && c / n >= 0.85 && hard >= 1 && retention) { status = "proven"; masteredAt = now(); }
   db.prepare("UPDATE mastery SET status=?,attempt_count=?,correct_count=?,hard_attempts=?,last_practice_at=?,mastered_at=COALESCE(mastered_at,?),evidence_json=? WHERE topic_id=?")
     .run(status, n, c, hard, now(), masteredAt, JSON.stringify({ accuracy: c / n, hardCorrect: hard, retentionCheck: Boolean(retention) }), question.topic_id);
   const dueAt = new Date(Date.now() + 2 * 86400000).toISOString();

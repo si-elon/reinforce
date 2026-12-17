@@ -57,7 +57,7 @@ export const satOverview = (db: any) => {
     byDomain[key] ??= { total: 0, started: 0, mastered: 0, accuracy: null, attempts: 0 };
     byDomain[key].total += 1;
     if (t.mastery.status !== "not-started") byDomain[key].started += 1;
-    if (t.mastery.status === "mastered") byDomain[key].mastered += 1;
+    if (t.mastery.status === "proven") byDomain[key].mastered += 1;
     byDomain[key].attempts += Number(t.mastery.attempts || 0);
   }
   const attemptAgg = (db.prepare(`SELECT t.subject, COUNT(a.id) AS attempts, SUM(a.correct) AS correct FROM attempts a JOIN topics t ON t.id=a.topic_id GROUP BY t.subject`).all() as any[]);

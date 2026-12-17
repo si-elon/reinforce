@@ -35,6 +35,8 @@ export const ROUTES: readonly RouteSpec[] = [
   { path: "/revision/vocabulary", title: "Revision · Vocabulary", group: "shared", sub: "380-word deck" },
   { path: "/revision/mistakes", title: "Revision · Mistakes", group: "shared", sub: "Mistake library" },
   { path: "/revision", title: "Revision", group: "shared", sub: "Spaced repetition hub" },
+  { path: "/review/deviations", title: "Review · Deviations", group: "shared", sub: "Blameless correction queue (exit rule)" },
+  { path: "/gates/:day", title: "Gate · Day", group: "shared", sub: "Gate ceremony, band decision, contingency" },
   { path: "/analytics/mocks", title: "Analytics · Mocks", group: "shared", sub: "Checkpoints & bands" },
   { path: "/analytics/history", title: "Analytics · History", group: "shared", sub: "Attempt log" },
   { path: "/analytics", title: "Analytics", group: "shared", sub: "Performance, honestly" },

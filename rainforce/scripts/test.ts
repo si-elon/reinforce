@@ -191,9 +191,11 @@ try {
   assert.ok(!('stats' in toggled.data),'task responses no longer embed the stats blob');
   const mathQ=(await req('/api/questions?subject=Math&limit=120')).data.questions;
   const rwQ=(await req('/api/questions?subject=Reading%20%26%20Writing&limit=120')).data.questions;
-  assert.equal(mathQ.length,40);assert.equal(rwQ.length,27);
-  assert.equal(mathQ.filter(q=>q.question_type==='mcq'&&q.choices.length===4&&q.answer_index>=0&&q.answer_index<4).length,34);
+  // 40 original Math items + 17 original Hard items (ULT-017 hard-tier pack).
+  assert.equal(mathQ.length,57);assert.equal(rwQ.length,27);
+  assert.equal(mathQ.filter(q=>q.question_type==='mcq'&&q.choices.length===4&&q.answer_index>=0&&q.answer_index<4).length,51);
   assert.equal(mathQ.filter(q=>q.question_type==='spr').length,6);
+  assert.equal(mathQ.filter(q=>q.difficulty==='Hard').length,17,'every Math topic now carries a Hard item (I-9)');
   assert.equal(rwQ.filter(q=>q.question_type==='mcq'&&q.choices.length===4&&q.answer_index>=0&&q.answer_index<4).length,27);
 
   // -------------------------------------------------- standalone attempt path
@@ -557,7 +559,7 @@ try {
   const inspect=(await req('/api/data/inspect')).data;
   assert.equal(inspect.integrity,'ok');
   assert.equal(inspect.schemaVersion,6,'schema is v6 (evidence stream + policy + snapshots)');
-  assert.ok(inspect.packs['sat-core']===2&&inspect.packs['ielts-academic']===2&&inspect.packs['policy-core']===1,'content packs include policy-core v1');
+  assert.ok(inspect.packs['sat-core']===3&&inspect.packs['ielts-academic']===2&&inspect.packs['policy-core']===1,'content packs include sat-core v3 (hard-tier pack) + policy-core v1');
   assert.ok(typeof inspect.counts.evidence==='number','inspect reports the evidence count');
   assert.ok(typeof inspect.dbSizeBytes==='number');
   assert.ok(inspect.ftsAvailable===true||inspect.ftsAvailable===false,'FTS availability is reported');
@@ -857,6 +859,113 @@ try {
     db.close();
   }
 
+  // ============================ ULTRA S3 — correction loop + gates (ULT-015..017)
+  // In-process fixtures against the real domain modules (no server, no ports).
+
+  // ------------------------- ULT-015: deviation exit-rule engine (NL3) -------
+  {
+    const schema=await import("../server/db/schema.ts");
+    const migrations=await import("../server/db/migrations.ts");
+    const content=await import("../server/db/content.ts");
+    const review=await import("../server/domain/review.ts");
+    const evidenceMod=await import("../server/domain/evidence.ts");
+    const dp=join(temp,'s3-deviation.sqlite');
+    const db=new Database(dp);
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+    schema.ensureBaseSchema(db);
+    await migrations.applyMigrations(db,dp);
+    content.loadContent(db);
+    const topic=db.prepare("SELECT id FROM topics WHERE subject='Math' LIMIT 1").get() as any;
+    const hardQ=db.prepare("SELECT id,answer_index FROM questions WHERE topic_id=? AND difficulty='Hard' LIMIT 1").get(topic.id) as any;
+    // wrong answer -> deviation capture (tribunal open, rung 1, streak 0)
+    const ev1=evidenceMod.recordEvidence(db,{kind:'answer',day:5,questionId:hardQ.id,topicId:topic.id,payload:{questionId:hardQ.id,selectedAnswer:'0',correct:false,mode:'learning',confidence:'guess',difficulty:'Hard'},source:'app'});
+    let devs=review.listOpenDeviations(db);
+    assert.equal(devs.length,1,'a wrong answer opens a blameless deviation');
+    assert.equal(devs[0].rung,1);assert.equal(devs[0].cleanStreak,0);assert.equal(devs[0].status,'open');
+    const rq=review.requizQuestion(db,devs[0].id);
+    assert.ok(rq.question,'a re-quiz question is available for the deviation');
+    // a miss resets the streak; item stays open
+    const r1=review.submitRequiz(db,devs[0].id,hardQ.id,'0',false,null,undefined,5);
+    assert.equal(r1.ok,true);assert.equal(r1.closed,false);assert.equal(r1.cleanStreak,0,'miss resets the streak');
+    // a clean on rung 1 -> streak 1, advance to rung 2
+    const r2=review.submitRequiz(db,devs[0].id,hardQ.id,String(hardQ.answer_index),true,null,undefined,5);
+    assert.equal(r2.ok,true);assert.equal(r2.closed,false);assert.equal(r2.cleanStreak,1);assert.equal(r2.rung,2,'first clean advances to rung 2');
+    // a clean on rung 2 -> closed (2 clean / 2 rungs); queue drains
+    const r3=review.submitRequiz(db,devs[0].id,hardQ.id,String(hardQ.answer_index),true,null,undefined,5);
+    assert.equal(r3.ok,true);assert.equal(r3.closed,true,'2 clean across 2 rungs closes the deviation');
+    devs=review.listOpenDeviations(db);assert.equal(devs.length,0,'the deviation queue visibly drains on closure');
+    db.close();
+  }
+
+  // ------------------------- ULT-016: gate band decision + immutability ------
+  {
+    const schema=await import("../server/db/schema.ts");
+    const migrations=await import("../server/db/migrations.ts");
+    const content=await import("../server/db/content.ts");
+    const gates=await import("../server/domain/gates.ts");
+    const evidenceMod=await import("../server/domain/evidence.ts");
+    const gp=join(temp,'s3-gate.sqlite');
+    const db=new Database(gp);
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+    schema.ensureBaseSchema(db);
+    await migrations.applyMigrations(db,gp);
+    content.loadContent(db);
+    db.prepare("UPDATE campaign SET baseline_total=1300,baseline_rw=650,baseline_math=650,baseline_source='bluebook',baseline_at='2026-12-15' WHERE id=1").run();
+    // day-8 checkpoint: 1590 -> on_track band (policy-driven, not code)
+    const ev=evidenceMod.recordEvidence(db,{kind:'gate_score',day:8,payload:{gateKind:'checkpoint',source:'bluebook',total:1590,rw:790,math:800,notes:'fixture'},source:'app'});
+    const run=db.prepare("SELECT * FROM gate_runs WHERE id='gate_"+ev.evidence.id+"'").get() as any;
+    assert.ok(run,'a gate_score evidence row writes an immutable gate_runs record');
+    assert.equal(run.passed,1,'1590 is at/above the on_track band -> passed');
+    assert.equal(run.band,'on_track','band thresholds come from policy data');
+    assert.ok(run.contingency,'each band maps to a contingency pack');
+    const ceremony=gates.gateCeremony(db,8);
+    assert.equal(ceremony.band,'on_track');assert.equal(ceremony.passed,true);
+    assert.ok(Array.isArray(ceremony.actions)&&ceremony.actions.length>0,'ceremony preview lists contingency actions');
+    // immutability: re-scoring the same day writes a NEW record, never mutates
+    await new Promise(r=>setTimeout(r,110)); // separate the timestamps
+    const ev2=evidenceMod.recordEvidence(db,{kind:'gate_score',day:8,payload:{gateKind:'checkpoint',source:'bluebook',total:1300,rw:650,math:650,notes:'rescore'},source:'app'});
+    const runs=db.prepare("SELECT * FROM gate_runs WHERE day=8 ORDER BY created_at, id").all() as any[];
+    assert.equal(runs.length,2,'re-score creates a new gate_runs record');
+    assert.ok(runs.some((r:any)=>r.total_score===1590),'the original gate record (1590) is never mutated');
+    assert.ok(runs.some((r:any)=>r.total_score===1300),'a new record (1300) is added for the re-score');
+    const criticalRun=runs.find((r:any)=>r.total_score===1300);
+    assert.equal(criticalRun.band,'critical','1300 lands in the critical band');
+    const ceremony2=gates.gateCeremony(db,8);
+    assert.equal(ceremony2.band,'critical','ceremony reflects the latest gate run');
+    db.close();
+  }
+
+  // ------------------------- ULT-017: I-9 + proven rule reachable ------------
+  {
+    const schema=await import("../server/db/schema.ts");
+    const migrations=await import("../server/db/migrations.ts");
+    const content=await import("../server/db/content.ts");
+    const practice=await import("../server/domain/practice.ts");
+    const ip=join(temp,'s3-i9.sqlite');
+    const db=new Database(ip);
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+    schema.ensureBaseSchema(db);
+    await migrations.applyMigrations(db,ip);
+    // loadContent throws if the I-9 seed-time assertion is violated
+    content.loadContent(db);
+    const topics=db.prepare("SELECT id,subject FROM topics ORDER BY id").all() as any[];
+    for(const t of topics){
+      const n=Number((db.prepare("SELECT COUNT(*) AS n FROM questions WHERE topic_id=? AND difficulty='Hard'").get(t.id) as any).n||0);
+      assert.ok(n>=1,`${t.subject} · ${t.id} carries a Hard item so the proven rule is satisfiable (I-9)`);
+    }
+    // proven rule reachable for a Math topic: n>=6, >=85%, hard>=1, retention>=24h, lesson done
+    const topic=db.prepare("SELECT id FROM topics WHERE subject='Math' LIMIT 1").get() as any;
+    const hardQ=db.prepare("SELECT id,answer_index FROM questions WHERE topic_id=? AND difficulty='Hard' LIMIT 1").get(topic.id) as any;
+    const easyQ=db.prepare("SELECT id FROM questions WHERE topic_id=? AND difficulty='Easy' LIMIT 1").get(topic.id) as any;
+    const dayAgo=new Date(Date.now()-25*60*60*1000).toISOString();
+    db.prepare("UPDATE mastery SET lesson_completed_at=? WHERE topic_id=?").run(dayAgo,topic.id);
+    const ins=db.prepare("INSERT INTO attempts(question_id,topic_id,selected_answer,correct,mode,time_ms,confidence,created_at) VALUES(?,?,?,?,?,?,?,?)");
+    for(let i=0;i<5;i++) ins.run(easyQ.id,topic.id,'0',1,'learning',1000,'sure',dayAgo);
+    const res=practice.recordAttempt(db,{questionId:hardQ.id,selectedAnswer:String(hardQ.answer_index),correct:true,mode:'learning'},undefined);
+    assert.equal(res.mastery.status,'proven','a Math topic reaches proven once the fair rule is satisfied');
+    db.close();
+  }
+
   // ============================ ULTRA S2 — computed plans + blocks + mission (ULT-010..013)
   {
     const sched = await import("../server/domain/scheduler.ts");
@@ -966,19 +1075,21 @@ try {
     const migrations = await import("../server/db/migrations.ts");
     const content = await import("../server/db/content.ts");
     const blocks = await import("../server/domain/blocks.ts");
+    const { currentDay } = await import("../server/domain/plan.ts");
     const dbPath = join(temp, "s2-lifecycle.sqlite");
     const db = new Database(dbPath);
     db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
     schema.ensureBaseSchema(db);
     await migrations.applyMigrations(db, dbPath);
     content.loadContent(db);
-    db.prepare("INSERT OR IGNORE INTO days(day_num,date,phase,focus,math_topic_id,reading_topic_id) VALUES(5,'2026-12-16','Foundation','fx','linear-equations','central-ideas')").run();
+    const today = currentDay(db); // startBlock keys off currentDay, so derive that day's plan
+    db.prepare("INSERT OR IGNORE INTO days(day_num,date,phase,focus,math_topic_id,reading_topic_id) VALUES(?,?,?,?,?,?)").run(today, '2026-12-16', 'Foundation', 'fx', 'linear-equations', 'central-ideas');
     db.prepare("INSERT OR IGNORE INTO topics(id,subject,domain,title,skills_json,prerequisites_json,summary,content_json) VALUES('linear-equations','Math','','x','[]','[]','s','{}')").run();
     db.prepare("INSERT OR IGNORE INTO questions(id,topic_id,domain,difficulty,stem,choices_json,answer_index,explanation,distractors_json,hints_json,seconds,question_type) VALUES('s2-q1','linear-equations','Math','Easy','s','[\"a\",\"b\"]',0,'e','[]','[]',30,'mcq')").run();
     db.prepare(`INSERT OR IGNORE INTO tasks(id,day_num,sort_order,kind,title,description,href,estimate_min,priority,optional)
-      VALUES('s2-task-1',5,999,'task','Task 1','d','/sat/topic/linear-functions/foundation',45,2,0)`).run();
+      VALUES('s2-task-1',?,999,'task','Task 1','d','/sat/topic/linear-functions/foundation',45,2,0)`).run(today);
     const clock = { now: "2026-12-17T08:00:00.000Z" };
-    blocks.deriveDayPlan(db, 5, clock); // admit the task to today's snapshot so startBlock recognizes it
+    blocks.deriveDayPlan(db, today, clock); // admit the task to today's snapshot so startBlock recognizes it
 
     const started = blocks.startBlock(db, "s2-task-1", clock.now);
     assert.equal(started.ok, true, "startBlock opens a block");
@@ -1008,7 +1119,7 @@ try {
     db.close();
   }
 
-  console.log('\nPASS: 2.0 gates (slim bootstrap <=25KB, zero-write steady-state boot, v3->v4 migration with pre-upgrade backup, server-authoritative exam timing, SRS v2, FTS search, mistake library, backup v3 with v1/v2 imports, legacy redirects) and the 1.2.2 behavioral contract (fixed 19-day calendar, protected checkpoints, IELTS CRUD + validation, separate score scales, restart persistence, deep routes, reset). ULTRA S0: version single-source, unified route registry, baseline capture (NL8) with posture, source-labeled mock entry (F-mock-entry front door), honest timing (measured windows), registry-only emitter routes. ULTRA S1: v6 evidence stream (single insert-only write path, server-only timestamps, monotonic seq), v5->v6 migration with versioned backup + M0 backfill, seven v5-table writers with rebuild-deterministic projections, policy-core v1 (arc, gate bands, C1-C7, risk-off, load curves) with idempotent version-gated seeding. ULTRA S2: pure scheduler decide() with priority classes gate>deviation>review>plan>recovery and admission control; morning derivation + day-stable snapshots + logged re-derivation; block lifecycle start/answer/close writing evidence + block_runs.');
+  console.log('\nPASS: 2.0 gates (slim bootstrap <=25KB, zero-write steady-state boot, v3->v4 migration with pre-upgrade backup, server-authoritative exam timing, SRS v2, FTS search, mistake library, backup v3 with v1/v2 imports, legacy redirects) and the 1.2.2 behavioral contract (fixed 19-day calendar, protected checkpoints, IELTS CRUD + validation, separate score scales, restart persistence, deep routes, reset). ULTRA S0: version single-source, unified route registry, baseline capture (NL8) with posture, source-labeled mock entry (F-mock-entry front door), honest timing (measured windows), registry-only emitter routes. ULTRA S1: v6 evidence stream (single insert-only write path, server-only timestamps, monotonic seq), v5->v6 migration with versioned backup + M0 backfill, seven v5-table writers with rebuild-deterministic projections, policy-core v1 (arc, gate bands, C1-C7, risk-off, load curves) with idempotent version-gated seeding. ULTRA S2: pure scheduler decide() with priority classes gate>deviation>review>plan>recovery and admission control; morning derivation + day-stable snapshots + logged re-derivation; block lifecycle start/answer/close writing evidence + block_runs. ULTRA S3: deviation exit-rule engine (2 clean / 2 rungs, miss resets streak, queue drains), gate band decisions from policy + immutable gate_runs + contingency apply/re-derive, hard-tier Math pack + I-9 satisfiable proven rule.');
 } catch(error) {
   console.error('\nFAIL:',error);process.exitCode=1;
 } finally {
