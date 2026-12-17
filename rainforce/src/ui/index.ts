@@ -27,7 +27,7 @@ export const IconButton = ({ name, label, size = 18, ...rest }: Props) => html`
 export const Badge = ({ variant = "", children, ...rest }: Props) => html`
   <span class=${["badge", variant ? `badge-${variant}` : ""].join(" ")} ...${rest}>${children}</span>`;
 
-export const STATUS_VARIANT: Record<string, string> = { "not-started": "", learned: "accent", practised: "warning", mastered: "success", needs: "danger", uncertain: "warning", missed: "danger", completed: "success" };
+export const STATUS_VARIANT: Record<string, string> = { "not-started": "", learned: "accent", practised: "warning", mastered: "success", proven: "success", needs: "danger", uncertain: "warning", missed: "danger", completed: "success" };
 
 // ------------------------------------------------------------------ Progress
 export const Progress = ({ value, max = 100, variant = "" }: Props) => html`

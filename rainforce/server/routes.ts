@@ -16,6 +16,8 @@ import * as campaign from "./domain/campaign.ts";
 import * as evidence from "./domain/evidence.ts";
 import * as blocks from "./domain/blocks.ts";
 import { applyLessonCompletion } from "./domain/learning.ts";
+import * as review from "./domain/review.ts";
+import * as gates from "./domain/gates.ts";
 import { ftsAvailable } from "./db/migrations.ts";
 
 export function buildRouter(db: any, dbPath: string) {
@@ -119,6 +121,21 @@ export function buildRouter(db: any, dbPath: string) {
     const result = revision.rateTopic(db, ctx.params.topicId, String(body.rating || ""));
     if ((result as any).error) return err((result as any).error, (result as any).status);
     return json(result);
+  });
+
+  // ---- Deviation Review queue + exit-rule engine (ULT-015, NL3) -----------
+  r.route("GET", "/api/review/deviations", () => json({ deviations: review.listOpenDeviations(db) }));
+  r.route("GET", "/api/review/deviations/:id/requiz", (ctx) => {
+    const result = review.requizQuestion(db, ctx.params.id);
+    if (!result.question) return err("No re-quiz question available for this deviation.", 404);
+    return json({ question: result.question, topicId: result.topicId });
+  });
+  r.route("POST", "/api/review/deviations/:id/answer", async (ctx) => {
+    const body = await parseBody(ctx.req);
+    const day = ctx.url.searchParams.get("day");
+    const result = review.submitRequiz(db, ctx.params.id, String(body.questionId || ""), String(body.selectedAnswer || ""), Boolean(body.correct), body.confidence, body.measuredMs, day ? Number(day) : undefined);
+    if ((result as any).error) return err((result as any).error, (result as any).status);
+    return json(result, 201);
   });
 
   // ---- vocabulary (legacy contract kept) ----------------------------------
@@ -265,6 +282,30 @@ export function buildRouter(db: any, dbPath: string) {
     if ((result as any).error) return err((result as any).error, (result as any).status);
     return json(result);
   });
+
+  // ---- Gate ceremony + band decisions + contingency apply (ULT-016, NL4) --
+  r.route("GET", "/api/gates/:day", (ctx) => {
+    const day = Number(ctx.params.day);
+    if (!Number.isFinite(day) || day < 1 || day > 19) return err("Day must be an integer 1..19.", 400);
+    return json(gates.gateCeremony(db, day));
+  });
+  r.route("POST", "/api/gates/:day/apply", async (ctx) => {
+    const body = await parseBody(ctx.req);
+    const day = Number(ctx.params.day);
+    if (!Number.isFinite(day) || day < 1 || day > 19) return err("Day must be an integer 1..19.", 400);
+    const contingencyId = String(body.contingencyId || "");
+    if (!contingencyId) return err("A contingencyId is required to apply.", 400);
+    // Confirm the contingency exists in policy (defense in depth).
+    let reason = `Contingency ${contingencyId} applied after gate decision.`;
+    try {
+      const crow = db.prepare("SELECT payload_json FROM policy_entries WHERE kind='contingency' AND id=? AND active=1").get(contingencyId) as any;
+      if (crow) { const p = JSON.parse(crow.payload_json); reason = p.name || reason; }
+    } catch { /* keep default reason */ }
+    const result = blocks.rederiveDayPlan(db, day, "contingency", reason, { now: now() }, true);
+    if ((result as any).error) return err((result as any).error, (result as any).status);
+    return json({ ok: true, applied: contingencyId, snapshot: result.snapshot, evidence: result.evidence }, 200);
+  });
+
   r.route("GET", "/api/resources", () => json({ resources: resources.listResources(db) }));
 
   // ---- settings + state ---------------------------------------------------

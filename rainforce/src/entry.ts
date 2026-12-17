@@ -13,6 +13,8 @@ import { PlanPage, DayDetailPage } from "./pages/plan/Plan.ts";
 import { SatOverviewPage, SatIndexPage, TopicLessonPage, DesmosIndexPage, DesmosLessonPage, SatProgressPage } from "./pages/sat/Sat.ts";
 import { PracticePage, SessionRunnerPage, ExamCenterPage } from "./pages/practice/Practice.ts";
 import { RevisionPage, VocabularyPage, MistakesPage } from "./pages/revision/Revision.ts";
+import { DeviationReviewPage } from "./pages/review/Deviations.ts";
+import { GateCeremonyPage } from "./pages/mission/GateCeremony.ts";
 import { IeltsOverviewPage, IeltsModulePage, IeltsMissionPage, IeltsAssessmentsPage, IeltsProgressPage } from "./pages/ielts/Ielts.ts";
 import { AnalyticsPage, MocksPage, HistoryPage } from "./pages/analytics/Analytics.ts";
 import { DataPage, InspectPage, ResourcesPage, SettingsPage } from "./pages/data/Data.ts";
@@ -47,6 +49,8 @@ const RENDER: Record<string, (params: Record<string, string>) => any> = {
   "/revision/vocabulary": () => VocabularyPage(),
   "/revision/mistakes": () => MistakesPage(),
   "/revision": () => RevisionPage(),
+  "/review/deviations": () => DeviationReviewPage(),
+  "/gates/:day": ({ day }) => GateCeremonyPage({ day }),
   "/analytics/mocks": () => MocksPage(),
   "/analytics/history": () => HistoryPage(),
   "/analytics": () => AnalyticsPage(),

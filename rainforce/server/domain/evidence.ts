@@ -89,7 +89,10 @@ export function validateEvidencePayload(kind: EvidenceKind, payload: any): strin
 
   switch (kind) {
     case "answer": {
-      const known = ["questionId", "selectedAnswer", "correct", "mode", "confidence", "topicId", "difficulty"];
+      // Re-quiz answers (ULT-015) carry `requiz` and `tribunalItemId` so the
+      // projection can route them to the exit-rule engine. They are still
+      // ordinary answer evidence — server-measured timing, question enrichment.
+      const known = ["questionId", "selectedAnswer", "correct", "mode", "confidence", "topicId", "difficulty", "requiz", "tribunalItemId"];
       const unknown = keys.filter((k) => !known.includes(k));
       if (unknown.length) return `Unknown payload field(s) for answer: ${unknown.join(", ")}.`;
       if (!isStr(payload.questionId)) return "answer requires a questionId.";
