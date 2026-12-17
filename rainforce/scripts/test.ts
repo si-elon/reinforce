@@ -558,8 +558,8 @@ try {
   // ---------------------------------------------------------- data inspection
   const inspect=(await req('/api/data/inspect')).data;
   assert.equal(inspect.integrity,'ok');
-  assert.equal(inspect.schemaVersion,6,'schema is v6 (evidence stream + policy + snapshots)');
-  assert.ok(inspect.packs['sat-core']===3&&inspect.packs['ielts-academic']===2&&inspect.packs['policy-core']===1,'content packs include sat-core v3 (hard-tier pack) + policy-core v1');
+  assert.equal(inspect.schemaVersion,7,'schema is v7 (evidence stream + policy + snapshots + verdict records)');
+  assert.ok(inspect.packs['sat-core']===3&&inspect.packs['ielts-academic']===3&&inspect.packs['policy-core']===1,'content packs include sat-core v3 (hard-tier pack) + ielts-academic v3 (id-keyed mission hrefs) + policy-core v1');
   assert.ok(typeof inspect.counts.evidence==='number','inspect reports the evidence count');
   assert.ok(typeof inspect.dbSizeBytes==='number');
   assert.ok(inspect.ftsAvailable===true||inspect.ftsAvailable===false,'FTS availability is reported');
@@ -632,7 +632,7 @@ try {
     const migrated=(await (await fetch(`http://127.0.0.1:4193/api/health`)).json());
     assert.equal(migrated.ok,true);
     const after=(await (await fetch(`http://127.0.0.1:4193/api/data/inspect`)).json());
-    assert.equal(after.schemaVersion,6,'v4->v5->v6 migration is recorded');
+    assert.equal(after.schemaVersion,7,'v4->v5->v6->v7 migration is recorded');
     assert.equal(after.integrity,'ok');
     const countsAfter=after.counts;
     for (const [table,n] of Object.entries(countsBefore)) assert.equal(countsAfter[table],n,`v4 migration preserves every row of ${table}`);
@@ -1119,7 +1119,245 @@ try {
     db.close();
   }
 
-  console.log('\nPASS: 2.0 gates (slim bootstrap <=25KB, zero-write steady-state boot, v3->v4 migration with pre-upgrade backup, server-authoritative exam timing, SRS v2, FTS search, mistake library, backup v3 with v1/v2 imports, legacy redirects) and the 1.2.2 behavioral contract (fixed 19-day calendar, protected checkpoints, IELTS CRUD + validation, separate score scales, restart persistence, deep routes, reset). ULTRA S0: version single-source, unified route registry, baseline capture (NL8) with posture, source-labeled mock entry (F-mock-entry front door), honest timing (measured windows), registry-only emitter routes. ULTRA S1: v6 evidence stream (single insert-only write path, server-only timestamps, monotonic seq), v5->v6 migration with versioned backup + M0 backfill, seven v5-table writers with rebuild-deterministic projections, policy-core v1 (arc, gate bands, C1-C7, risk-off, load curves) with idempotent version-gated seeding. ULTRA S2: pure scheduler decide() with priority classes gate>deviation>review>plan>recovery and admission control; morning derivation + day-stable snapshots + logged re-derivation; block lifecycle start/answer/close writing evidence + block_runs. ULTRA S3: deviation exit-rule engine (2 clean / 2 rungs, miss resets streak, queue drains), gate band decisions from policy + immutable gate_runs + contingency apply/re-derive, hard-tier Math pack + I-9 satisfiable proven rule.');
+  // ============================ ULTRA S4 — ledger + verdict + IELTS poka-yoke (ULT-018..023)
+  // In-process fixtures against the real domain modules (no server, no ports).
+
+  // ------------------------- ULT-018: daily mark + trajectory + risk-off -----
+  {
+    const schema=await import("../server/db/schema.ts");
+    const migrations=await import("../server/db/migrations.ts");
+    const content=await import("../server/db/content.ts");
+    const evidenceMod=await import("../server/domain/evidence.ts");
+    const ledger=await import("../server/domain/ledger.ts");
+    const lp=join(temp,'s4-ledger.sqlite');
+    const db=new Database(lp);
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+    schema.ensureBaseSchema(db);
+    await migrations.applyMigrations(db,lp);
+    content.loadContent(db);
+    db.prepare("UPDATE campaign SET baseline_total=1300,baseline_rw=650,baseline_math=650,baseline_source='bluebook',baseline_at='2026-12-16' WHERE id=1").run();
+    const topic=db.prepare("SELECT id FROM topics WHERE subject='Math' LIMIT 1").get() as any;
+    const qs=db.prepare("SELECT id FROM questions WHERE topic_id=? LIMIT 4").all(topic.id) as any[];
+    // day 5: four answers, three correct, two Hard (one correct) -> known mark
+    const answers:[boolean,string][] = [[true,'Easy'],[true,'Easy'],[false,'Hard'],[true,'Hard']];
+    answers.forEach(([correct,difficulty],i) => {
+      evidenceMod.recordEvidence(db,{kind:'answer',day:5,questionId:qs[i].id,topicId:topic.id,payload:{questionId:qs[i].id,selectedAnswer:'0',correct,mode:'learning',difficulty},source:'app'});
+    });
+    const mark=ledger.dailyMark(db,5);
+    assert.equal(mark.items.answers,4,"the mark counts the day's answers with n");
+    assert.equal(mark.items.correct,3);
+    assert.equal(mark.items.accuracy,75,'3 of 4 = 75%');
+    assert.equal(mark.items.hard,2,'Hard items are counted separately');
+    assert.equal(mark.items.hardAccuracy,50,'1 of 2 Hard = 50%');
+    // trajectory: baseline anchor + one gate measurement -> a labeled projection
+    evidenceMod.recordEvidence(db,{kind:'gate_score',day:8,payload:{gateKind:'checkpoint',source:'bluebook',total:1400,rw:700,math:700,notes:'fixture'},source:'app'});
+    const traj=ledger.trajectory(db);
+    assert.equal(traj.points.length,2,'baseline + gate = two trajectory points');
+    assert.equal(traj.points[0].kind,'baseline','the line is baseline-anchored');
+    assert.ok(traj.projection,'a projection exists with two measurements');
+    assert.equal(traj.projection!.n,2);
+    assert.match(traj.projection!.label,/projected/,'the projection is labeled as a projection');
+    assert.ok(traj.projection!.projected>=400&&traj.projection!.projected<=1600,'the projection stays on the scoring scale');
+    // risk-off: sleep <6h on 2 of the last 3 days fires the sleep trigger
+    evidenceMod.recordEvidence(db,{kind:'sleep_energy',day:4,payload:{sleepHours:5,energy:2},source:'app'});
+    evidenceMod.recordEvidence(db,{kind:'sleep_energy',day:5,payload:{sleepHours:5.5,energy:3},source:'app'});
+    const risk=ledger.riskOffTriggers(db,5);
+    const sleepTrigger=risk.triggers.find((t:any)=>t.id==='riskoff.sleep');
+    assert.ok(sleepTrigger,'every policy trigger is evaluated');
+    assert.equal(sleepTrigger!.fired,true,'sleep <6h on 2 of 3 days fires the trigger');
+    assert.match(sleepTrigger!.detail,/below 6 hours/);
+    assert.equal(sleepTrigger!.loadCurve,'C5','the policy response names the load curve');
+    const missed=risk.triggers.find((t:any)=>t.id==='riskoff.missed_day');
+    assert.equal(missed!.fired,true,'day 1-4 with no evidence is a missed day (F8)');
+    // capacity trigger: two snapshot days, each 1 of 2 admitted blocks closed
+    for (const d of [4,5]) {
+      db.prepare("INSERT INTO day_plan_snapshots(id,day,derived_at,trigger,blocks_json,admitted_json,deferred_json,superseded) VALUES(?,?,?,'morning','[]',?,'[]',0)").run(`snap-cap-${d}`,d,'2026-12-17T08:00:00.000Z',JSON.stringify([`b-${d}-1`,`b-${d}-2`]));
+    }
+    db.prepare("INSERT INTO block_runs(id,day,block_kind,status,actual_min,started_at,ended_at) VALUES('blk_b-5-1',5,'task','closed',45,'2026-12-17T08:00:00.000Z','2026-12-17T08:45:00.000Z')").run();
+    db.prepare("INSERT INTO block_runs(id,day,block_kind,status,actual_min,started_at,ended_at) VALUES('blk_b-4-1',4,'task','closed',45,'2026-12-16T08:00:00.000Z','2026-12-16T08:45:00.000Z')").run();
+    const risk2=ledger.riskOffTriggers(db,5);
+    const capTrigger=risk2.triggers.find((t:any)=>t.id==='riskoff.capacity');
+    assert.equal(capTrigger!.fired,true,'1/2 closed on both snapshot days fires the capacity trigger');
+    // the ledger read model ties it together
+    const led=ledger.ledger(db,5);
+    assert.equal(led.day,5);
+    assert.equal(led.mark.items.answers,4);
+    assert.ok(led.riskOff.anyFired,'the risk-off board reports fired triggers');
+    assert.equal(led.trajectory.target,1590);
+    db.close();
+  }
+
+  // ------------------------- ULT-019: verdict assembly + immutability -------
+  {
+    const schema=await import("../server/db/schema.ts");
+    const migrations=await import("../server/db/migrations.ts");
+    const content=await import("../server/db/content.ts");
+    const evidenceMod=await import("../server/domain/evidence.ts");
+    const verdict=await import("../server/domain/verdict.ts");
+    const vp=join(temp,'s4-verdict.sqlite');
+    const db=new Database(vp);
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+    schema.ensureBaseSchema(db);
+    await migrations.applyMigrations(db,vp);
+    content.loadContent(db);
+    db.prepare("UPDATE campaign SET baseline_total=1300,baseline_rw=650,baseline_math=650,baseline_source='bluebook',baseline_at='2026-12-16' WHERE id=1").run();
+    evidenceMod.recordEvidence(db,{kind:'gate_score',day:8,payload:{gateKind:'checkpoint',source:'bluebook',total:1400,rw:700,math:700,notes:'fixture'},source:'app'});
+    // rebuild determinism: the same evidence always yields the same payload
+    const a=verdict.buildVerdict(db);
+    const b=verdict.buildVerdict(db);
+    assert.equal(JSON.stringify(a),JSON.stringify(b),'verdict assembly is deterministic (rebuild determinism, NL7)');
+    // gate: before the final day, a plain verdict is a 409 — not an error
+    const blocked=verdict.recordVerdict(db);
+    assert.equal((blocked as any).status,409,'a pre-final-day verdict is gated (409)');
+    // manual verdict: immutable record, stored once
+    const first=verdict.recordManualVerdict(db);
+    assert.equal((first as any).ok,true,'a manual verdict is recorded');
+    assert.equal((first as any).verdict.manual,true);
+    assert.equal((first as any).verdict.payload.baseline.total,1300);
+    assert.equal((first as any).verdict.payload.gates.n,1);
+    assert.equal((first as any).verdict.payload.trajectory.projection.n,2);
+    assert.equal((first as any).verdict.payload.decision.outcome,'re-plan','1400 < acceptable 1580 -> re-plan, honestly');
+    assert.ok(Array.isArray((first as any).verdict.payload.honesty)&&(first as any).verdict.payload.honesty.length>=3,'honesty notes are attached');
+    const latest=verdict.latestVerdict(db);
+    assert.equal(latest!.id,(first as any).verdict.id);
+    assert.equal(latest!.manual,true);
+    assert.equal(verdict.verdictCount(db),1);
+    // immutability: producing again appends a NEW row; the first is untouched
+    const second=verdict.recordManualVerdict(db);
+    assert.equal(verdict.verdictCount(db),2,'a second verdict is a new record');
+    const rows=db.prepare("SELECT * FROM verdicts ORDER BY created_at").all() as any[];
+    assert.notEqual(rows[0].id,rows[1].id);
+    assert.equal(JSON.parse(rows[0].payload_json).baseline.total,1300,'the first verdict record is never mutated');
+    db.close();
+  }
+
+  // ------------------------- ULT-020: IELTS poka-yoke regressions -----------
+  {
+    const schema=await import("../server/db/schema.ts");
+    const migrations=await import("../server/db/migrations.ts");
+    const content=await import("../server/db/content.ts");
+    const ielts=await import("../server/domain/ielts.ts");
+    const ip=join(temp,'s4-ielts.sqlite');
+    const db=new Database(ip);
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+    schema.ensureBaseSchema(db);
+    await migrations.applyMigrations(db,ip);
+    content.loadContent(db);
+    // mission addressed by server-minted id, with actions resolved
+    const mission=ielts.ieltsMission(db,'d12-ielts-full-mock');
+    assert.ok(mission,'the day-12 full-mock mission is found by its id');
+    assert.equal(mission!.kind,'ielts-mock');
+    assert.ok((mission!.actions||[]).length>=4,'the mission carries its resolved actions');
+    assert.equal(ielts.ieltsMission(db,'no-such-mission'),null,'an unknown mission id is null (404 at the route)');
+    // seeded mission task hrefs are id-keyed (new seeds + refreshed rows)
+    const hrefRows=db.prepare("SELECT id,href FROM tasks WHERE id LIKE 'd%ielts%'").all() as any[];
+    assert.equal(hrefRows.length,17,'all 17 mission tasks are seeded');
+    for (const r of hrefRows) {
+      if (r.id==='d12-ielts-review-entry') assert.equal(r.href,'/ielts/assessments','the review mission links to the assessments form');
+      else assert.match(r.href,/\/ielts\/mission\/d\d+-ielts-/,'mission hrefs are keyed by the server-minted id');
+    }
+    // full-mock component completeness: partial is refused, complete is stored
+    const partial=ielts.validatePayload({assessmentDate:'2026-12-28',type:'full-mock',completionState:'completed',scores:[{component:'listening',band:5},{component:'academic-reading',band:4.5}]});
+    assert.ok(partial&&/full mock requires/.test(partial),'a partial full-mock is rejected at the door');
+    const complete={assessmentDate:'2026-12-28',type:'full-mock',completionState:'completed',title:'Day 12 mock',scores:[
+      {component:'listening',band:6,rawCorrect:30,rawTotal:40},
+      {component:'academic-reading',band:5.5,rawCorrect:32,rawTotal:40},
+      {component:'writing',band:5},{component:'speaking',band:6},{component:'overall',band:5.5},
+    ]};
+    assert.equal(ielts.validatePayload(complete),null,'a component-complete full-mock validates');
+    const id=ielts.saveAssessment(db,complete);
+    const stored=ielts.listAssessments(db).find((a:any)=>a.id===id);
+    assert.equal(stored.scores.length,5,'all five components are stored');
+    // edit preserves unsent components: one band changes, the other four survive
+    const edited={...complete,scores:complete.scores.map((s:any)=>s.component==='listening'?{...s,band:6.5,rawCorrect:32}:s)};
+    ielts.saveAssessment(db,edited,id);
+    const after=ielts.listAssessments(db).find((a:any)=>a.id===id);
+    assert.equal(after.scores.length,5,'the edit keeps all five components');
+    assert.equal(after.scores.find((s:any)=>s.component==='listening').band,6.5,'the edited band is updated');
+    assert.equal(after.scores.find((s:any)=>s.component==='overall').band,5.5,'unsent components are preserved');
+    db.close();
+  }
+
+  // ------------------------- ULT-021: deep links + single-call completion ---
+  {
+    const schema=await import("../server/db/schema.ts");
+    const migrations=await import("../server/db/migrations.ts");
+    const content=await import("../server/db/content.ts");
+    const sessions=await import("../server/domain/sessions.ts");
+    const learning=await import("../server/domain/learning.ts");
+    const pp=join(temp,'s4-practice.sqlite');
+    const db=new Database(pp);
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+    schema.ensureBaseSchema(db);
+    await migrations.applyMigrations(db,pp);
+    content.loadContent(db);
+    // /practice?topic=… and ?math=…&reading=… both land as topic filters
+    const mathTopic=db.prepare("SELECT id FROM topics WHERE subject='Math' LIMIT 1").get() as any;
+    const rwTopic=db.prepare("SELECT id FROM topics WHERE subject='Reading & Writing' LIMIT 1").get() as any;
+    const single=sessions.createSession(db,{mode:'learning',filters:{topic:mathTopic.id},size:5});
+    assert.ok((single as any).sessionId,'single-topic deep link starts a session');
+    assert.ok(((single as any).questions||[]).every((q:any)=>q.topicId===mathTopic.id),'the ?topic filter is honored');
+    const both=sessions.createSession(db,{mode:'learning',filters:{topics:[mathTopic.id,rwTopic.id]},size:8});
+    const topics=new Set(((both as any).questions||[]).map((q:any)=>q.topicId));
+    assert.ok(topics.has(mathTopic.id)&&topics.has(rwTopic.id),'the ?math=…&reading=… link produces a mixed set from both topics');
+    // lesson completion: ONE request (no N+1 walk), effects identical to the checkbox
+    const lessonTopic=db.prepare("SELECT id FROM topics WHERE subject='Math' LIMIT 1").get() as any;
+    const lessonTask=db.prepare("SELECT id FROM tasks WHERE kind='lesson' AND topic_id=? AND completed=0 ORDER BY day_num LIMIT 1").get(lessonTopic.id) as any;
+    assert.ok(lessonTask,'the fixture topic has a lesson task');
+    const result=learning.completeLesson(db,`${lessonTopic.id}-foundation`);
+    assert.equal((result as any).ok,true,'the single-call completion succeeds');
+    assert.equal((result as any).taskCompleted,true,'the earliest incomplete lesson task is completed');
+    assert.equal((result as any).taskId,lessonTask.id);
+    const taskRow=db.prepare("SELECT completed,completed_at FROM tasks WHERE id=?").get(lessonTask.id) as any;
+    assert.equal(taskRow.completed,1,'the task row is completed');
+    assert.ok(taskRow.completed_at,'completion is timestamped');
+    const mastery=db.prepare("SELECT status,lessons_read FROM mastery WHERE topic_id=?").get(lessonTopic.id) as any;
+    assert.equal(mastery.status,'learned','mastery advances to learned');
+    assert.equal(mastery.lessons_read,'foundation','the lesson page is recorded');
+    assert.ok(Number((db.prepare("SELECT COUNT(*) AS n FROM revision_queue WHERE topic_id=?").get(lessonTopic.id) as any).n)>0,'revision enrollment happens');
+    // a second completion is idempotent (no task left to complete)
+    const again=learning.completeLesson(db,`${lessonTopic.id}-foundation`);
+    assert.equal((again as any).taskCompleted,false,'no duplicate task completion');
+    assert.equal(learning.completeLesson(db,'not-a-lesson-key').status,400,'an invalid lesson key is rejected');
+    db.close();
+  }
+
+  // ------------------------- ULT-023: v6 -> v7 migration fixture ------------
+  {
+    const schema=await import("../server/db/schema.ts");
+    const migrations=await import("../server/db/migrations.ts");
+    const content=await import("../server/db/content.ts");
+    const evidenceMod=await import("../server/domain/evidence.ts");
+    const v7Path=join(temp,'v7-fixture.sqlite');
+    // Build a fully-seeded v6 database, add evidence, then strip v7 to simulate
+    // a pre-upgrade v6 state (the pattern the v5 fixture uses).
+    const seed=new Database(v7Path);
+    seed.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+    schema.ensureBaseSchema(seed);
+    await migrations.applyMigrations(seed,v7Path);
+    content.loadContent(seed);
+    evidenceMod.recordEvidence(seed,{kind:'note',day:5,payload:{text:'pre-v7 fixture note'},source:'app'});
+    const guardTables=["days","topics","tasks","questions","attempts","mastery","vocabulary","mock_tests","campaign","settings","ielts_assessments","evidence","policy_entries","day_plan_snapshots"];
+    const countsBefore:Record<string,number>={};
+    for(const t of guardTables)countsBefore[t]=Number((seed.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as any).n);
+    writeFileSync(`${v7Path}.pre-2.0.bak`,"SENTINEL-PRE-2.0");
+    seed.exec("DROP TABLE IF EXISTS verdicts; DELETE FROM schema_migrations WHERE version=7;");
+    seed.close();
+    await rm(`${v7Path}.pre-2.1.4.bak`,{force:true}); // so the migration creates it fresh
+    const mig=new Database(v7Path);
+    mig.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+    const res=await migrations.applyMigrations(mig,v7Path);
+    assert.equal(res.upgraded,true,'v7 migration runs on the v6 fixture');
+    assert.ok(res.backupPath&&res.backupPath.endsWith('.pre-2.1.4.bak'),'a versioned pre-2.1.4 backup is taken');
+    assert.equal(Object.values(mig.prepare("PRAGMA integrity_check").get() as any)[0],'ok','integrity passes after v7');
+    for(const [t,n] of Object.entries(countsBefore))assert.equal(Number((mig.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as any).n),n,`v7 preserves every row of ${t}`);
+    assert.equal(readFileSync(`${v7Path}.pre-2.0.bak`,"utf8"),"SENTINEL-PRE-2.0",'the .pre-2.0.bak safety copy is never touched');
+    assert.ok(statSync(`${v7Path}.pre-2.1.4.bak`).size>0,'the .pre-2.1.4.bak backup exists and is non-empty');
+    assert.equal(Number((mig.prepare("SELECT COUNT(*) AS n FROM schema_migrations WHERE version=7").get() as any).n),1,'v7 migration recorded exactly once');
+    mig.close();
+  }
+
+  console.log('\nPASS: 2.0 gates (slim bootstrap <=25KB, zero-write steady-state boot, v3->v4 migration with pre-upgrade backup, server-authoritative exam timing, SRS v2, FTS search, mistake library, backup v3 with v1/v2 imports, legacy redirects) and the 1.2.2 behavioral contract (fixed 19-day calendar, protected checkpoints, IELTS CRUD + validation, separate score scales, restart persistence, deep routes, reset). ULTRA S0: version single-source, unified route registry, baseline capture (NL8) with posture, source-labeled mock entry (F-mock-entry front door), honest timing (measured windows), registry-only emitter routes. ULTRA S1: v6 evidence stream (single insert-only write path, server-only timestamps, monotonic seq), v5->v6 migration with versioned backup + M0 backfill, seven v5-table writers with rebuild-deterministic projections, policy-core v1 (arc, gate bands, C1-C7, risk-off, load curves) with idempotent version-gated seeding. ULTRA S2: pure scheduler decide() with priority classes gate>deviation>review>plan>recovery and admission control; morning derivation + day-stable snapshots + logged re-derivation; block lifecycle start/answer/close writing evidence + block_runs. ULTRA S3: deviation exit-rule engine (2 clean / 2 rungs, miss resets streak, queue drains), gate band decisions from policy + immutable gate_runs + contingency apply/re-derive, hard-tier Math pack + I-9 satisfiable proven rule. ULTRA S4: daily mark from evidence (n-carrying), baseline-anchored labeled trajectory, policy-driven risk-off triggers (sleep/capacity/missed-day), immutable verdict records (deterministic assembly, 409 gate, manual early verdict), IELTS poka-yoke (id-keyed missions, component-complete full-mock, edit preserves unsent components), deep-link practice filters, single-call lesson completion, v6->v7 migration with versioned backup.');
 } catch(error) {
   console.error('\nFAIL:',error);process.exitCode=1;
 } finally {

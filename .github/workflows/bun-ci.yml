@@ -28,6 +28,10 @@ jobs:
         run: |
           cd rainforce
           bun run scripts/consistency-check.ts
+      - name: Zero-write steady-state boot gate (I-12, extended to v6/v7 tables)
+        run: |
+          cd rainforce
+          bun run scripts/zero-writes-check.ts
       - name: Build and test using Bun
         run: |
           cd rainforce

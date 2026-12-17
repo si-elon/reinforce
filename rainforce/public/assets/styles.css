@@ -12,11 +12,16 @@
   --ink-2: #3b475e;
   --muted: #63708a;
   --line: #e2e6ee;
-  --accent: #3b6fd4;
+  /* WCAG 2.2 AA (ui_spec Fix 1 + token contrast gate, ULT-022): the light
+     accent is #3565c0 (5.14:1 on canvas; the old #3b6fd4 measured 4.40:1 and
+     failed AA for normal text). Success/warning are darkened one step so
+     badge text on their soft surfaces clears 4.5:1 (4.90:1 / 4.58:1; the old
+     values measured 4.34:1 / 4.07:1). Computed, not guessed. */
+  --accent: #3565c0;
   --accent-soft: #e8effb;
-  --success: #2e7d5b;
+  --success: #2a7452;
   --success-soft: #e4f2ec;
-  --warning: #a06a1b;
+  --warning: #966218;
   --warning-soft: #faf0df;
   --danger: #b34a4a;
   --danger-soft: #faebeb;

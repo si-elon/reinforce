@@ -87,7 +87,7 @@ export function MissionControlPage() {
       </div>
       <div class="mark-strip" style=${"flex:1;min-width:0"}>
         <div class="day-progress-head"><span class="kicker">Mark strip</span><span class="xs muted">${minutes(Number(progress.minutesSpent || 0))} spent</span></div>
-        <span class="small muted">${progress.deferred > 0 ? `${progress.deferred} deferred` : "On track"}</span>
+        <button class="btn btn-sm btn-subtle" onClick=${() => navigate("/ledger")}>Open the ledger →</button>
       </div>
       <div class="due-glance" style=${"flex:1;min-width:0"}>
         <div class="day-progress-head"><span class="kicker">Due glance</span><span class="xs muted">${inRecovery ? "recovery" : "normal"}</span></div>

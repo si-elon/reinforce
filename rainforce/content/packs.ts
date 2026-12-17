@@ -36,7 +36,7 @@ export const REGISTRY: Pack[] = [
   },
   {
     id: "ielts-academic",
-    version: 2,
+    version: 3, // v3: mission task hrefs keyed by server-minted mission id (ULT-020)
     kind: "exam",
     seed(h) {
       seedIeltsAcademic(h);
@@ -146,6 +146,10 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?)`);
 function seedIeltsAcademic({ db, dayDate }: SeedHelpers) {
   const insertTask = db.prepare(`INSERT OR IGNORE INTO tasks(id,day_num,sort_order,kind,title,description,topic_id,href,estimate_min,priority,optional)
 VALUES(?,?,?,?,?,?,?,?,?,?,?)`);
+  // ULT-020: existing installs keep their mission rows (completion state is
+  // learner data); only the href is refreshed to the id-keyed form. Completion
+  // columns are never touched here.
+  const updateTaskHref = db.prepare("UPDATE tasks SET href=? WHERE id=?");
   for (const plan of (DAY_PLAN as any[])) {
     const satCount = [
       (plan.day===1?1:0),
@@ -158,11 +162,16 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?)`);
     ].reduce((a,b)=>a+b,0);
     const ieltsMissions = (IELTS_MISSIONS as readonly any[]).filter(m => m.day === plan.day);
     ieltsMissions.forEach((mission:any, idx:number) => {
+      // ULT-020: mission hrefs are keyed by the server-minted mission id, not
+      // a client-fabricated day string. The client still resolves legacy
+      // day-XX links (and pre-2.1.4 seeded hrefs) for old bookmarks.
+      const href = mission.kind==="ielts-review"?"/ielts/assessments":`/ielts/mission/${mission.id}`;
       insertTask.run(
         mission.id, plan.day, satCount + idx + 1, mission.kind||"ielts", mission.title, mission.description, null,
-        mission.kind==="ielts-mock"?"/ielts/mission/day-12":mission.kind==="ielts-review"?"/ielts/assessments":`/ielts/mission/day-${String(mission.day).padStart(2,"0")}`,
+        href,
         mission.minutes, mission.kind==="ielts-mock"?1:2, 0,
       );
+      updateTaskHref.run(href, mission.id);
     });
   }
   void dayDate;

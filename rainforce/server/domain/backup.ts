@@ -10,6 +10,8 @@ const V3_TABLES = [
   "content_packs","campaign","practice_sessions","session_attempts",
   // v4/v5 additive superset:
   "skill_state","error_events","tribunal_items","gate_runs","block_runs","daily_logs","external_practice_logs",
+  // 2.1.4 (v7): the immutable verdict records ride along with the study data.
+  "verdicts",
 ];
 
 const all = (db:any, sql:string,...args:any[]) => db.prepare(sql).all(...args);
@@ -110,7 +112,7 @@ export const importBackup = (db: any, body: any) => {
         run(db,"INSERT INTO session_attempts(session_id,attempt_id,question_id,answered_at) VALUES(?,?,?,?)",row.session_id,row.attempt_id,row.question_id,row.answered_at||now());
       }
       if(body.tables.campaign?.[0]?.start_date) run(db,"UPDATE campaign SET start_date=?,updated_at=? WHERE id=1",body.tables.campaign[0].start_date,now());
-      for(const table of ["skill_state","error_events","tribunal_items","gate_runs","block_runs","daily_logs","external_practice_logs"]) {
+      for(const table of ["skill_state","error_events","tribunal_items","gate_runs","block_runs","daily_logs","external_practice_logs","verdicts"]) {
         for(const row of body.tables[table]||[]) {
           const cols=Object.keys(row||{}).filter((c)=>typeof c==="string");
           if(!cols.length) continue;
@@ -131,12 +133,12 @@ export const resetProgress = (db: any) => {
   // transaction. Policy entries and content tables stay (they are not learner
   // progress). The seven v5 projection tables are cleared too — they are derived
   // state, rebuildable from the (now-cleared) evidence stream.
-  db.exec("DELETE FROM attempts; DELETE FROM session_attempts; DELETE FROM practice_sessions; DELETE FROM vocabulary_reviews; DELETE FROM revision_queue; DELETE FROM ielts_assessments; DELETE FROM evidence; DELETE FROM day_plan_snapshots; DELETE FROM error_events; DELETE FROM tribunal_items; DELETE FROM gate_runs; DELETE FROM block_runs; DELETE FROM daily_logs; DELETE FROM external_practice_logs; DELETE FROM skill_state; UPDATE tasks SET completed=0,completed_at=NULL; UPDATE mastery SET status='not-started',lesson_completed_at=NULL,attempt_count=0,correct_count=0,hard_attempts=0,last_practice_at=NULL,mastered_at=NULL,evidence_json='{}',lessons_read=NULL; UPDATE vocabulary SET status='new',next_review=NULL,last_review=NULL,correct_streak=0; UPDATE mock_tests SET rw_score=NULL,math_score=NULL,total_score=NULL,domain_results_json='{}',notes=NULL,submitted_at=NULL;");
+  db.exec("DELETE FROM attempts; DELETE FROM session_attempts; DELETE FROM practice_sessions; DELETE FROM vocabulary_reviews; DELETE FROM revision_queue; DELETE FROM ielts_assessments; DELETE FROM evidence; DELETE FROM day_plan_snapshots; DELETE FROM error_events; DELETE FROM tribunal_items; DELETE FROM gate_runs; DELETE FROM block_runs; DELETE FROM daily_logs; DELETE FROM external_practice_logs; DELETE FROM skill_state; DELETE FROM verdicts; UPDATE tasks SET completed=0,completed_at=NULL; UPDATE mastery SET status='not-started',lesson_completed_at=NULL,attempt_count=0,correct_count=0,hard_attempts=0,last_practice_at=NULL,mastered_at=NULL,evidence_json='{}',lessons_read=NULL; UPDATE vocabulary SET status='new',next_review=NULL,last_review=NULL,correct_streak=0; UPDATE mock_tests SET rw_score=NULL,math_score=NULL,total_score=NULL,domain_results_json='{}',notes=NULL,submitted_at=NULL;");
 };
 
 // Data inspection: counts, integrity, schema version, pack versions, DB size.
 export const inspect = async (db: any, dbPath: string, fts: boolean) => {
-  const tables = ["days","topics","tasks","lessons","questions","attempts","mastery","vocabulary","vocabulary_reviews","revision_queue","mock_tests","resources","desmos_lessons","app_state","settings","ielts_assessments","ielts_assessment_scores","ielts_criterion_scores","content_packs","campaign","practice_sessions","session_attempts","skill_state","error_events","tribunal_items","gate_runs","block_runs","daily_logs","external_practice_logs","evidence","policy_entries","day_plan_snapshots"];
+  const tables = ["days","topics","tasks","lessons","questions","attempts","mastery","vocabulary","vocabulary_reviews","revision_queue","mock_tests","resources","desmos_lessons","app_state","settings","ielts_assessments","ielts_assessment_scores","ielts_criterion_scores","content_packs","campaign","practice_sessions","session_attempts","skill_state","error_events","tribunal_items","gate_runs","block_runs","daily_logs","external_practice_logs","evidence","policy_entries","day_plan_snapshots","verdicts"];
   const counts: Record<string, number> = {};
   for (const t of tables) counts[t] = Number((get(db,`SELECT COUNT(*) AS n FROM ${t}`) as any).n || 0);
   const integrity = get(db,"PRAGMA integrity_check") as any;

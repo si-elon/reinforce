@@ -170,6 +170,37 @@ export const RecoveryBanner = ({ reason, onClear }: Props) => html`
 
 
 
+// ------------------------------------------------------------------ MarkGauge (the daily mark, ULT-018)
+// Minutes planned/actual, items by difficulty with n, rolling accuracy with n,
+// capacity spent, sleep/energy — every figure carries its n (invariant I-8).
+export const MarkGauge = ({ mark }: Props) => {
+  const m = mark || {};
+  const cap = m.capacity || {};
+  const items = m.items || {};
+  const spentPct = cap.spentPct === null || cap.spentPct === undefined ? null : Math.min(100, Math.round(cap.spentPct));
+  return html`<div class="stack" style=${"gap:12px"}>
+    <div>
+      <div class="spread"><span class="kicker">Minutes</span><span class="xs muted">${m.minutesPlannedSource ? "planned: " + m.minutesPlannedSource : "no snapshot yet"}</span></div>
+      <div class="spread"><b class="num">${m.minutesActual ?? 0}</b><span class="small muted">of ${m.minutesPlanned ?? "—"} min planned${spentPct !== null ? " · " + spentPct + "%" : ""}</span></div>
+      ${m.minutesPlanned ? html`<${Progress} value=${spentPct ?? 0} max=${100} variant=${spentPct >= 100 ? "success" : ""} />` : null}
+    </div>
+    <div>
+      <div class="spread"><span class="kicker">Capacity</span><span class="xs muted">n=${cap.admitted ?? 0} admitted</span></div>
+      <div class="spread"><b class="num">${cap.closed ?? 0}/${cap.admitted ?? 0}</b><span class="small muted">blocks closed${cap.deferred ? " · " + cap.deferred + " deferred" : ""}</span></div>
+    </div>
+    <div>
+      <div class="spread"><span class="kicker">Accuracy</span><span class="xs muted">n=${items.answers ?? 0} answers</span></div>
+      <div class="spread"><b class="num">${items.accuracy !== null && items.accuracy !== undefined ? items.accuracy + "%" : "—"}</b>
+        <span class="small muted">${items.correct ?? 0} correct of ${items.answers ?? 0}${items.hard ? " · hard " + items.hardCorrect + "/" + items.hard + " (" + (items.hardAccuracy ?? "—") + "%)" : " · no Hard items yet"}</span></div>
+    </div>
+    <div class="row" style=${"gap:16px"}>
+      <div><span class="kicker">Sleep</span><div class="small">${m.vocabulary?.sleepHours !== null && m.vocabulary?.sleepHours !== undefined ? m.vocabulary.sleepHours + " h" : "not logged"}</div></div>
+      <div><span class="kicker">Energy</span><div class="small">${m.vocabulary?.energy !== null && m.vocabulary?.energy !== undefined ? m.vocabulary.energy + "/5" : "not logged"}</div></div>
+      <div><span class="kicker">Vocab reviews</span><div class="small">${m.vocabulary?.reviewsDone ?? "—"}</div></div>
+    </div>
+  </div>`;
+};
+
 // ------------------------------------------------------------------ Tooltip (title-based, keyboard accessible)
 export const Tooltip = ({ text, children }: Props) => html`<span class="tip" tabIndex="0" title=${text}>${children}</span>`;
 

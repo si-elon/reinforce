@@ -141,6 +141,17 @@ export const ieltsOverview = (db:any) => {
   };
 };
 
+// ULT-020 (poka-yoke): a mission addressed by its server-minted id, with its
+// actions resolved from the content pack and its task completion attached.
+// The client never fabricates mission links from day strings again.
+export const ieltsMission = (db:any, id: string) => {
+  const mission = (IELTS_MISSIONS as any[]).find((m) => String(m.id) === id);
+  if (!mission) return null;
+  const actions = (IELTS_ACTIONS as any[]).filter((a) => (mission.actionIds || []).includes(a.id));
+  const task = get(db,"SELECT completed,completed_at FROM tasks WHERE id=?",mission.id) as any;
+  return { ...mission, actions, completed: Boolean(task?.completed), completedAt: task?.completed_at || null };
+};
+
 export const ieltsProgress = (db:any) => {
   const assessments = listAssessments(db);
   const COMPONENTS = ["listening","academic-reading","writing","speaking","overall"] as const;

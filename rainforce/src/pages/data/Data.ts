@@ -187,10 +187,8 @@ export function SettingsPage() {
   const form = settingsForm;
   const save = async () => {
     markSaving();
-    try {
-      await apiPost("/api/settings", { method: "PATCH" } as any);
-    } catch {}
-    // Use fetch directly to PATCH:
+    // ULT-021: the stray dead POST to /api/settings (a 404 swallowed by the
+    // catch) is removed — one PATCH, no phantom request in the network log.
     const res = await fetch("/api/settings", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({
       deadline: form.value.deadline, dailyTargetHours: Number(form.value.daily_target_hours),
       targetTotal: Number(form.value.target_total), targetRW: Number(form.value.target_rw), targetMath: Number(form.value.target_math),
@@ -222,7 +220,7 @@ export function SettingsPage() {
     <${Card}><span class="kicker">About</span><h3>Rainforce ${APP_VERSION}</h3>
       <div class="stack xs muted" style=${"gap:4px;margin-top:8px"}>
         <div>Local-first: binds 127.0.0.1 only; no cloud, no telemetry.</div>
-        <div>Database: ${b ? (b.settings ? "rainforce.sqlite (schema v5)" : "") : ""}</div>
+        <div>Database: rainforce.sqlite — schema version lives in the Inspect view (single source).</div>
         <div>Honest boundaries: original SAT-style items (not College Board); IELTS bands are manually assessed.</div>
       </div>
     <//>

@@ -17,6 +17,8 @@ import { DeviationReviewPage } from "./pages/review/Deviations.ts";
 import { GateCeremonyPage } from "./pages/mission/GateCeremony.ts";
 import { IeltsOverviewPage, IeltsModulePage, IeltsMissionPage, IeltsAssessmentsPage, IeltsProgressPage } from "./pages/ielts/Ielts.ts";
 import { AnalyticsPage, MocksPage, HistoryPage } from "./pages/analytics/Analytics.ts";
+import { LedgerPage } from "./pages/ledger/Ledger.ts";
+import { VerdictPage } from "./pages/verdict/Verdict.ts";
 import { DataPage, InspectPage, ResourcesPage, SettingsPage } from "./pages/data/Data.ts";
 import { ROUTES } from "./shared/routes.ts";
 
@@ -40,7 +42,7 @@ const RENDER: Record<string, (params: Record<string, string>) => any> = {
   "/sat/topic/:topicId/:page": ({ topicId, page }) => TopicLessonPage({ topicId, page }),
   "/ielts/assessments": () => IeltsAssessmentsPage(),
   "/ielts/progress": () => IeltsProgressPage(),
-  "/ielts/mission/:day": ({ day }) => IeltsMissionPage({ day }),
+  "/ielts/mission/:id": ({ id }) => IeltsMissionPage({ id }),
   "/ielts": () => IeltsOverviewPage(),
   "/ielts/:module": ({ module }) => IeltsModulePage({ module }),
   "/practice/exam": () => ExamCenterPage(),
@@ -51,6 +53,8 @@ const RENDER: Record<string, (params: Record<string, string>) => any> = {
   "/revision": () => RevisionPage(),
   "/review/deviations": () => DeviationReviewPage(),
   "/gates/:day": ({ day }) => GateCeremonyPage({ day }),
+  "/ledger": () => LedgerPage(),
+  "/verdict": () => VerdictPage(),
   "/analytics/mocks": () => MocksPage(),
   "/analytics/history": () => HistoryPage(),
   "/analytics": () => AnalyticsPage(),

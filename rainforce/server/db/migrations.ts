@@ -289,6 +289,24 @@ function backfillM0Evidence(db: any) {
   if (inserted) console.log(`Evidence backfill: ${inserted} M0-era row(s) converted to the evidence stream (source rows kept).`);
 }
 
+function applyV7(db: any) {
+  // Version 7 (Rainforce 2.1.4, slice S4): additive only — the verdict record
+  // (ULT-019, NL7). One immutable row per produced verdict; the verdict is
+  // assembled from evidence + projections, so the row is a frozen receipt,
+  // never updated. No existing table is altered (invariant I-7).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS verdicts (
+      id TEXT PRIMARY KEY,
+      day INTEGER NOT NULL,
+      payload_json TEXT NOT NULL,
+      manual INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_verdicts_created ON verdicts(created_at DESC);
+  `);
+  db.prepare("INSERT INTO schema_migrations(version,applied_at) VALUES(7,?)").run(now());
+}
+
 function applyV6(db: any) {
   // Version 6 (Rainforce 2.1.2, slice S1): additive only — the evidence stream,
   // versioned policy data, and day-plan snapshots (data_model.md §1). The seven
@@ -366,6 +384,13 @@ export async function applyMigrations(db: any, dbPath: string): Promise<{ upgrad
     // (data_model.md §3): versioned backup, never touching .pre-2.0.bak.
     backupPath = await preUpgradeBackup(db, dbPath, "pre-2.1.2.bak");
     db.transaction(() => applyV6(db))();
+    upgraded = true;
+  }
+  if (!db.prepare("SELECT version FROM schema_migrations WHERE version=7").get()) {
+    // The one-time safety net before the 2.1.4 verdict-record change
+    // (additive new table; existing databases keep every byte of data).
+    backupPath = await preUpgradeBackup(db, dbPath, "pre-2.1.4.bak");
+    db.transaction(() => applyV7(db))();
     upgraded = true;
   }
   return { upgraded, backupPath };

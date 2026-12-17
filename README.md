@@ -1,10 +1,10 @@
 # Rainforce
 
-Rainforce is a local-first SAT + IELTS Academic learning system for Linux desktops. Both learning tracks run in one application and one local database. The current package version is 2.1.3.
+Rainforce is a local-first SAT + IELTS Academic learning system for Linux desktops. Both learning tracks run in one application and one local database. The current package version is single-sourced in [`rainforce/package.json`](rainforce/package.json) — the build injects it into the app, and the CI consistency gate fails any doc that claims a different one.
 
 ## What is new in 2.0
 
-- A multi-page, multi-workspace interface: dedicated SAT and IELTS workspaces, shared Practice/Revision/Analytics services, and a 22-route information architecture with deep links. Bookmarks from 1.2.x keep working (legacy routes redirect automatically).
+- A multi-page, multi-workspace interface: dedicated SAT and IELTS workspaces, shared Practice/Revision/Analytics services, and a single CI-checked route registry with deep links (the registry is the source of truth; the "22-route" count from early drafts is gone). Bookmarks from 1.2.x keep working (legacy routes redirect automatically).
 - A calm, token-driven visual identity with light and dark themes, a command palette (Ctrl+K), dialogs, drawers, toasts, and skeletons, built on Preact + htm + signals (bundled at build time; no new runtime dependencies).
 - Server-side practice and exam sessions: reloads resume, and examination timing is server-authoritative (27 R&W questions / 32 minutes, 22 Math / 35 minutes).
 - Schema v4 (additive, with a pre-upgrade `.pre-2.0.bak` safety copy) and backup format v3; versioned content packs make steady-state boots write-free and cut cold start from ~5.7 s to well under a second; the application bootstrap payload shrank from 211 KB to under 5 KB.
