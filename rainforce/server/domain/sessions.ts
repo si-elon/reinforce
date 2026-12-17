@@ -57,7 +57,10 @@ export const createSession = (db: any, body: any) => {
     examState = JSON.stringify({ startedAt: now(), endsAt: new Date(Date.now() + module.minutes * 60000).toISOString(), flags: {}, submittedAt: null, minutes: module.minutes, module: module.id });
   } else {
     const clauses: string[] = []; const args: any[] = [];
-    if (filters.topic) { clauses.push("q.topic_id=?"); args.push(filters.topic); }
+    // Deep links (/practice?topic=…) and the seeded mixed-practice hrefs
+    // (?math=…&reading=…) both land here: a single topic or a topic list.
+    const topics = Array.isArray(filters.topics) ? filters.topics.filter((t: any) => typeof t === "string" && t) : (filters.topic ? [String(filters.topic)] : []);
+    if (topics.length) { clauses.push(`q.topic_id IN (${topics.map(() => "?").join(",")})`); args.push(...topics); }
     if (filters.subject) { clauses.push("t.subject=?"); args.push(filters.subject); }
     if (filters.domain) { clauses.push("q.domain=?"); args.push(filters.domain); }
     if (filters.difficulty) { clauses.push("q.difficulty=?"); args.push(filters.difficulty); }

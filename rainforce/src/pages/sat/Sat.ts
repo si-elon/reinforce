@@ -87,10 +87,10 @@ export function TopicLessonPage({ topicId, page }: { topicId: string; page: stri
   const complete = async () => {
     markSaving();
     try {
-      await apiPost("/api/lessons/" + t.id + "-" + lessonPage.value + "/read", {});
-      const task = findTaskFor(t.id);
-      if (task) await apiPost("/api/tasks/" + task.id, { completed: true });
-      else await completeByTopic(t.id);
+      // ULT-021: one request — the server finds the topic's lesson task and
+      // applies every completion effect (the old client walked the plan API
+      // up to 19 times; findTaskFor never returned anything).
+      await apiPost("/api/lessons/" + t.id + "-" + lessonPage.value + "/complete", {});
       markSaved(); toast("Lesson marked complete");
       s.value.refetch();
     } catch { markFailed(); }
@@ -129,18 +129,6 @@ export function TopicLessonPage({ topicId, page }: { topicId: string; page: stri
     </div>
   </div>`;
 }
-
-async function completeByTopic(topicId: string) {
-  // The day task for this topic (if any) is the completion record; find via plan.
-  const plan = await fetch("/api/plan").then((r) => r.json());
-  for (const day of plan.days || []) {
-    const detail = await fetch("/api/plan/day/" + day.day_num).then((r) => r.json());
-    const task = (detail.tasks || []).find((t: any) => t.topic_id === topicId && t.kind === "lesson" && !t.completed);
-    if (task) { await apiPost("/api/tasks/" + task.id, { completed: true }); return; }
-  }
-}
-
-async function findTaskFor(topicId: string) { return null; }
 
 export function DesmosIndexPage() {
   const s = dataSignal("/api/sat/desmos");

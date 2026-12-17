@@ -12,6 +12,8 @@ import { signal } from "@preact/signals";
 const NAV = [
   { group: "Workspace", items: [
     { path: "/", label: "Overview", icon: "home" },
+    { path: "/ledger", label: "Ledger", icon: "chart" },
+    { path: "/verdict", label: "Verdict", icon: "flag" },
     { path: "/plan", label: "Plan", icon: "calendar" },
   ] },
   { group: "SAT", items: [

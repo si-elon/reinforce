@@ -18,6 +18,8 @@ import * as blocks from "./domain/blocks.ts";
 import { applyLessonCompletion } from "./domain/learning.ts";
 import * as review from "./domain/review.ts";
 import * as gates from "./domain/gates.ts";
+import * as ledger from "./domain/ledger.ts";
+import * as verdict from "./domain/verdict.ts";
 import { ftsAvailable } from "./db/migrations.ts";
 
 export function buildRouter(db: any, dbPath: string) {
@@ -62,6 +64,14 @@ export function buildRouter(db: any, dbPath: string) {
   // ---- learning -----------------------------------------------------------
   r.route("POST", "/api/lessons/:key/read", (ctx) => {
     const result = learning.markLessonRead(db, ctx.params.key);
+    if ((result as any).error) return err((result as any).error, (result as any).status);
+    return json(result);
+  });
+  // ULT-021: single-request lesson completion (marks the lesson read, completes
+  // the topic's earliest incomplete lesson task, and applies the completion
+  // effects — one call, not the old N+1 fetch walk).
+  r.route("POST", "/api/lessons/:key/complete", (ctx) => {
+    const result = learning.completeLesson(db, ctx.params.key);
     if ((result as any).error) return err((result as any).error, (result as any).status);
     return json(result);
   });
@@ -159,6 +169,13 @@ export function buildRouter(db: any, dbPath: string) {
 
   // ---- IELTS --------------------------------------------------------------
   r.route("GET", "/api/ielts/overview", () => json(ielts.ieltsOverview(db)));
+  // ULT-020: a mission is addressed by its server-minted content id, never by
+  // a client-fabricated day string. Unknown ids are a 404, not an empty page.
+  r.route("GET", "/api/ielts/missions/:id", (ctx) => {
+    const mission = ielts.ieltsMission(db, ctx.params.id);
+    if (!mission) return err("IELTS mission not found.", 404);
+    return json({ mission });
+  });
   r.route("GET", "/api/ielts/progress", () => json(ielts.ieltsProgress(db)));
   r.route("GET", "/api/ielts/statics", () => json(ielts.ieltsStatic()));
   r.route("GET", "/api/ielts/assessments", () => json({ assessments: ielts.listAssessments(db) }));
@@ -273,6 +290,35 @@ export function buildRouter(db: any, dbPath: string) {
     const result = blocks.recordAndon(db, d, body?.reason, { now: now() });
     if ((result as any).error) return err((result as any).error, (result as any).status);
     return json(result, 200);
+  });
+
+  // ---- ledger + verdict (ULT-018 / ULT-019, NL5 + NL7) ----------------------
+  // The ledger is a pure read model over evidence + projections: the day's
+  // mark, the baseline-anchored trajectory, and the risk-off board.
+  r.route("GET", "/api/ledger", (ctx) => {
+    const day = ctx.url.searchParams.get("day");
+    const d = day ? Number(day) : undefined;
+    if (day !== null && (!Number.isFinite(Number(day)) || Number(day) < 1 || Number(day) > 19)) return err("Day must be an integer 1..19.", 400);
+    return json(ledger.ledger(db, d));
+  });
+  // The verdict: GET reads the latest record; POST produces one. Before the
+  // final day a manual verdict must be explicit ({manual:true}) — the 409 is
+  // the gate, not an error.
+  r.route("GET", "/api/verdict", () => {
+    const v = verdict.latestVerdict(db);
+    if (!v) return err("No verdict has been produced yet.", 404);
+    return json({ verdict: v, count: verdict.verdictCount(db) });
+  });
+  r.route("POST", "/api/verdict", async (ctx) => {
+    const body = await parseBody(ctx.req);
+    if (body?.manual === true) {
+      const result = verdict.recordManualVerdict(db);
+      if ((result as any).error) return err((result as any).error, (result as any).status);
+      return json(result, 201);
+    }
+    const result = verdict.recordVerdict(db);
+    if ((result as any).error) return err((result as any).error, (result as any).status);
+    return json(result, 201);
   });
 
   // ---- mocks + resources --------------------------------------------------

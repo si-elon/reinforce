@@ -1,18 +1,35 @@
 // IELTS workspace: overview (boundary once), module pages, mission pages,
 // assessments tracker (dialog CRUD), progress charts.
+//
+// ULT-020 (poka-yoke): missions are addressed by their server-minted content
+// id (legacy day-XX links still resolve to that day's missions); the
+// assessment form is component-complete — a full mock requires all five
+// component bands before it can be saved, and editing an assessment always
+// submits every component it holds, so unsent components are never lost.
 import { html } from "htm/preact";
 import { signal } from "@preact/signals";
 import { navigate } from "../../router.ts";
-import { Card, Button, Badge, Icon, Input, Select, Textarea, Field, Dialog, Skeleton, EmptyState, StatCard, Table, Checkbox } from "../../ui/index.ts";
+import { Card, Button, Badge, Icon, Input, Select, Field, Dialog, Skeleton, EmptyState, Table } from "../../ui/index.ts";
 import { apiGet, apiPost, apiPut, apiDelete } from "../../api/client.ts";
 import { toast } from "../../ui/index.ts";
-import { fmtDate, cachedSignal, refreshKey } from "../../lib/hooks.ts";
+import { fmtDate, cachedSignal, refreshKey, dataSignal } from "../../lib/hooks.ts";
 const nz = (v: any, f: any) => (v === null || v === undefined ? f : v);
 import { ChartLine } from "../../ui/index.ts";
 
 const MODULES: [string, string][] = [
   ["listening", "Listening"], ["academic-reading", "Academic Reading"], ["writing-task-1", "Writing Task 1"], ["writing-task-2", "Writing Task 2"], ["speaking", "Speaking"],
 ];
+
+// Module → lesson mapping. The content pack keys lessons by a coarser module
+// vocabulary ("reading", "writing"); the two writing tasks share the "writing"
+// lesson set and are separated by their title prefix ("Task 1:" / "Task 2:").
+const LESSON_FOR_MODULE: Record<string, { module: string; titlePrefix?: string }> = {
+  listening: { module: "listening" },
+  "academic-reading": { module: "reading" },
+  "writing-task-1": { module: "writing", titlePrefix: "Task 1" },
+  "writing-task-2": { module: "writing", titlePrefix: "Task 2" },
+  speaking: { module: "speaking" },
+};
 
 export function IeltsOverviewPage() {
   const s = cachedSignal("ielts-overview", async (sg: any) => { sg.value = { loading: false, data: await apiGet("/api/ielts/overview") }; });
@@ -34,7 +51,7 @@ export function IeltsOverviewPage() {
       <div class="stack" style=${"margin-top:8px;gap:6px"}>
         ${d.missions.map((m: any) => html`<div class="task-row ${m.completed ? "done" : ""}">
           <input type="checkbox" class="task-check" checked=${m.completed} disabled aria-label=${m.title} />
-          <div style=${"flex:1"}><div class="task-title" onClick=${() => navigate("/ielts/mission/day-" + String(m.day).padStart(2, "0"))}>${m.title}</div><div class="xs muted">Day ${m.day} · ${m.minutes} min</div></div>
+          <div style=${"flex:1"}><div class="task-title" onClick=${() => navigate("/ielts/mission/" + m.id)}>${m.title}</div><div class="xs muted">Day ${m.day} · ${m.minutes} min${m.kind && m.kind !== "ielts" ? " · " + m.kind : ""}</div></div>
         </div>`)}
       </div>
     <//>
@@ -47,42 +64,87 @@ export function IeltsModulePage({ module }: { module: string }) {
   const s = cachedSignal("ielts-statics", async (sg: any) => { sg.value = { loading: false, data: await apiGet("/api/ielts/statics") }; });
   if (s.value.loading) return Skeleton({ lines: 6 });
   const statics = s.value.data;
-  const lesson = (statics.lessons || []).find((l: any) => l.module === module);
-  const actions = (statics.actions || []).filter((a: any) => a.module === module);
+  const lessonMap = LESSON_FOR_MODULE[module];
+  const lessons = lessonMap ? (statics.lessons || []).filter((l: any) => l.module === lessonMap.module && (!lessonMap.titlePrefix || String(l.title || "").startsWith(lessonMap.titlePrefix))) : [];
+  // ULT-020: actions carry pillarId (the pack's key), not module — filtering on
+  // the wrong key made every pillar-action list empty.
+  const actions = (statics.actions || []).filter((a: any) => a.pillarId === module);
   return html`<div class="stack" style=${"gap:24px"}>
     <nav class="crumbs"><a href="/ielts">IELTS</a><span class="sep">/</span><span>${label}</span></nav>
     <div class="page-head"><div><span class="kicker">IELTS module</span><h1 style=${"font-size:24px"}>${label}</h1></div>
       <${Button} icon="pen" onClick=${() => navigate("/ielts/assessments")}>Log an assessment<//></div>
-    ${lesson ? html`<${Card}><span class="kicker">Lesson</span><h3>${lesson.title}</h3>
-      <div class="lesson-body stack" style=${"margin-top:8px"}>${(lesson.pages || []).map((p: any, i: number) => html`<section key=${i}><h4>${p.heading}</h4><p class="small">${p.body}</p></section>`)}</div>
+    ${lessons.length ? html`<${Card}><span class="kicker">Lessons</span><h3>${lessons.length} lesson${lessons.length === 1 ? "" : "s"}</h3>
+      <div class="stack" style=${"margin-top:8px;gap:12px"}>${lessons.map((l: any, i: number) => html`<section key=${i}>
+        <h4>${l.title}</h4>
+        <p class="small">${l.principle}</p>
+        <div class="banner info" style=${"margin:8px 0"}><b class="xs">Worked example</b><div class="small">${l.example}</div></div>
+        ${l.checklist?.length ? html`<ul class="small muted" style=${"margin:6px 0 0"}>${l.checklist.map((c: string, j: number) => html`<li key=${j}>${c}</li>`)}</ul>` : null}
+        ${l.timeGuidance ? html`<div class="xs muted" style=${"margin-top:6px"}>Time: ${l.timeGuidance}</div>` : null}
+      </section>`)}</div>
     <//>` : null}
     <${Card}><span class="kicker">Pillar actions</span><h3>Practice actions for this module</h3>
-      <div class="stack" style=${"margin-top:8px;gap:6px"}>${actions.map((a: any) => html`<div class="task-row"><div style=${"flex:1"}><div class="task-title small">${a.title}</div><div class="xs muted">${nz(a.minutes, 20)} min · ${a.kind || "practice"}</div></div></div>`)}</div>
+      ${actions.length === 0 ? html`<p class="small muted">No practice actions are mapped to this module yet.</p>` : html`<div class="stack" style=${"margin-top:8px;gap:6px"}>${actions.map((a: any) => html`<div class="task-row"><div style=${"flex:1"}><div class="task-title small">${a.title}</div><div class="xs muted">${a.learningIntent || a.kind || "practice"}${a.decision ? " · " + a.decision : ""}</div></div></div>`)}</div>`}
     <//>
   </div>`;
 }
 
-export function IeltsMissionPage({ day }: { day: string }) {
-  const s = cachedSignal("ielts-overview", async (sg: any) => { sg.value = { loading: false, data: await apiGet("/api/ielts/overview") }; });
+// ULT-020: mission pages are keyed by the server-minted mission id. The route
+// still accepts legacy day strings (day-12, 12) and resolves them to that
+// day's missions, so bookmarks from earlier builds keep working.
+export function IeltsMissionPage({ id }: { id: string }) {
+  const legacy = id.match(/^(?:day-)?(\d+)$/);
+  const key = legacy ? "day:" + legacy[1] : "id:" + id;
+  const s = dataSignal(legacy ? "/api/ielts/overview" : "/api/ielts/missions/" + encodeURIComponent(id));
   if (s.value.loading) return Skeleton({ lines: 4 });
-  const missions = (s.value.data?.missions || []).filter((m: any) => String(m.day) === day);
-  if (!missions.length) return EmptyState({ title: "No mission on this day", action: Button({ children: "Back to IELTS", onClick: () => navigate("/ielts") }) });
+  if (s.value.error) return EmptyState({ title: "Mission unavailable", body: s.value.error, action: Button({ children: "Back to IELTS", onClick: () => navigate("/ielts") }) });
+  let missions: any[] = [];
+  let title = "IELTS mission";
+  if (legacy) {
+    const overview = s.value.data;
+    missions = (overview?.missions || []).filter((m: any) => String(m.day) === legacy[1]);
+    title = `Day ${legacy[1]} IELTS mission`;
+    if (!missions.length) return EmptyState({ title: "No mission on this day", body: "No fixed IELTS mission is scheduled for that day.", action: Button({ children: "Back to IELTS", onClick: () => navigate("/ielts") }) });
+  } else {
+    const m = s.value.data?.mission;
+    if (!m) return EmptyState({ title: "Mission not found", body: `No IELTS mission with id "${id}".`, action: Button({ children: "Back to IELTS", onClick: () => navigate("/ielts") }) });
+    missions = [m];
+    title = m.title;
+  }
   return html`<div class="stack">
-    <nav class="crumbs"><a href="/ielts">IELTS</a><span class="sep">/</span><span>Day ${day}</span></nav>
-    <div class="page-head"><div><span class="kicker">Fixed mission</span><h1 style=${"font-size:24px"}>Day ${day} IELTS mission</h1></div></div>
-    ${missions.map((m: any) => html`<${Card}><div class="spread"><h3>${m.title}</h3>${m.completed ? Badge({ variant: "success", children: "completed" }) : Badge({ children: "open" })}</div>
+    <nav class="crumbs"><a href="/ielts">IELTS</a><span class="sep">/</span><span>${missions[0]?.day ? "Day " + missions[0].day : id}</span></nav>
+    <div class="page-head"><div><span class="kicker">Fixed mission</span><h1 style=${"font-size:24px"}>${title}</h1></div></div>
+    ${missions.map((m: any) => html`<${Card} key=${m.id}>
+      <div class="spread"><h3>${m.title}</h3>${m.completed ? Badge({ variant: "success", children: "completed" }) : Badge({ children: "open" })}</div>
       <p class="small">${m.description}</p>
-      <div class="row xs muted" style=${"gap:12px"}><span>${m.minutes} min</span><span>${(m.actionIds || []).length} actions</span></div>
-      <${Button} size="sm" icon="pen" style=${"margin-top:8px"} onClick=${() => navigate("/ielts/assessments")}>Record the outcome<//>
+      <div class="row xs muted" style=${"gap:12px"}><span>Day ${m.day}</span><span>${m.minutes} min</span>${m.kind && m.kind !== "ielts" ? Badge({ children: m.kind }) : null}</div>
+      ${m.actions?.length ? html`<${Card} pad=${true} style=${"background:var(--surface-2);margin-top:10px"}><span class="kicker">Actions</span>
+        <div class="stack" style=${"margin-top:6px;gap:6px"}>${m.actions.map((a: any) => html`<div class="task-row"><div style=${"flex:1"}><div class="task-title small">${a.title}</div><div class="xs muted">${a.learningIntent || ""}</div></div></div>`)}</div>
+      <//>` : m.actionIds ? html`<div class="xs muted" style=${"margin-top:8px"}>${m.actionIds.length} action${m.actionIds.length === 1 ? "" : "s"} scheduled for this mission.</div>` : null}
+      <div class="row" style=${"gap:10px;margin-top:10px"}>
+        ${m.kind === "ielts-mock"
+          ? Button({ variant: "primary", icon: "pen", children: "Record full-mock scores", onClick: () => navigate("/ielts/assessments?new=full-mock") })
+          : Button({ variant: "primary", icon: "pen", children: "Record the outcome", onClick: () => navigate("/ielts/assessments") })}
+        <${Button} icon="calendar" onClick=${() => navigate("/plan/day/" + m.day)}>Day tasks<//>
+      </div>
     <//>`)}
   </div>`;
 }
 
 // ----------------------------------------------------------- assessments CRUD
 const editing = signal<any>(null);
+// The mission flow deep-links ?new=<type>; seed the form once per distinct
+// query value so the assessments page can open component-complete.
+const seededQuery = signal<string | null>(null);
+
 export function IeltsAssessmentsPage() {
   const list = cachedSignal("ielts-assessments", async (sg: any) => { sg.value = { loading: false, data: await apiGet("/api/ielts/assessments") }; });
   const load = () => refreshKey("ielts-assessments");
+  const qp = new URLSearchParams(location.search);
+  const newType = qp.get("new");
+  if (newType && seededQuery.value !== newType) {
+    seededQuery.value = newType;
+    editing.value = { type: newType, date: "", scores: [], completionState: "completed" };
+  }
   if (list.value.loading) return Skeleton({ lines: 6 });
   const assessments = list.value.data?.assessments || [];
   const remove = async (id: number) => {
@@ -107,17 +169,115 @@ export function IeltsAssessmentsPage() {
   </div>`;
 }
 
+// ---- the component-complete assessment form (ULT-020) -------------------------
+// Component model: a full-mock carries five component bands (listening,
+// academic-reading, writing, speaking, overall) — the form cannot under-fill;
+// submit is disabled until every band is entered. Single-type assessments
+// carry one component (plus raw counts for listening/reading and criteria for
+// writing/speaking). Editing an assessment always submits every component it
+// holds, so an edit can never drop a stored band (the 2.1.1 data-loss hazard).
+
+const IELTS_TYPE_OPTIONS = [
+  { value: "listening", label: "Listening" },
+  { value: "academic-reading", label: "Academic Reading" },
+  { value: "writing-task-1", label: "Writing Task 1" },
+  { value: "writing-task-2", label: "Writing Task 2" },
+  { value: "speaking", label: "Speaking" },
+  { value: "full-mock", label: "Full mock (5 components)" },
+];
+
+const FULL_MOCK_COMPONENTS: { id: string; label: string; raw?: boolean }[] = [
+  { id: "listening", label: "Listening", raw: true },
+  { id: "academic-reading", label: "Academic Reading", raw: true },
+  { id: "writing", label: "Writing" },
+  { id: "speaking", label: "Speaking" },
+  { id: "overall", label: "Overall" },
+];
+
+const CRITERIA_OPTIONS: Record<string, { value: string; label: string }[]> = {
+  "writing-task-1": [
+    { value: "task-achievement", label: "Task Achievement" },
+    { value: "coherence-cohesion", label: "Coherence & Cohesion" },
+    { value: "lexical-resource", label: "Lexical Resource" },
+    { value: "grammatical-range-accuracy", label: "Grammatical Range & Accuracy" },
+  ],
+  "writing-task-2": [
+    { value: "task-response", label: "Task Response" },
+    { value: "coherence-cohesion", label: "Coherence & Cohesion" },
+    { value: "lexical-resource", label: "Lexical Resource" },
+    { value: "grammatical-range-accuracy", label: "Grammatical Range & Accuracy" },
+  ],
+  speaking: [
+    { value: "fluency-coherence", label: "Fluency & Coherence" },
+    { value: "lexical-resource", label: "Lexical Resource" },
+    { value: "grammatical-range-accuracy", label: "Grammatical Range & Accuracy" },
+    { value: "pronunciation", label: "Pronunciation" },
+  ],
+};
+
+const bandValid = (v: any) => v === "" || v === null || v === undefined || (Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 9 && Number(v) * 2 === Math.round(Number(v) * 2));
+
+function initForm(record: any) {
+  const scores: Record<string, any> = {};
+  for (const s of record?.scores || []) {
+    scores[s.component] = {
+      band: s.band ?? "", rawCorrect: s.rawCorrect ?? "", rawTotal: s.rawTotal ?? "",
+      criteria: Object.fromEntries((s.criteria || []).map((c: any) => [c.criterion, c.band ?? ""])),
+    };
+  }
+  return {
+    date: record?.assessmentDate || "", type: record?.type || "listening", completionState: record?.completionState || "completed",
+    title: record?.title || "", provider: record?.provider || "", sourceRef: record?.sourceRef || "",
+    evaluator: record?.evaluator || "", durationMin: record?.durationMin ?? "", feedback: record?.feedback || "",
+    scores,
+  };
+}
+
 const aForm = signal<any>(null);
 function AssessmentForm(editing: signal.Signal<any>, done: any) {
   const r = editing.value;
   const isNew = !r.id;
-  if (aForm.value === null || aForm.value._id !== (r.id || "new")) aForm.value = { ...r, band: r.scores?.[0]?.band ?? null, _id: r.id || "new" };
+  const key = r.id || "new";
+  if (aForm.value === null || aForm.value._id !== key || (isNew && r.type && aForm.value._type !== r.type)) {
+    aForm.value = { ...initForm(r), _id: key, _type: r.type };
+  }
   const form = aForm;
+  const type = form.value.type;
+  const isMock = type === "full-mock";
+  const components = isMock ? FULL_MOCK_COMPONENTS : [{ id: type, label: MODULES.find((m) => m[0] === type)?.[1] || type, raw: type === "listening" || type === "academic-reading" }];
+  const criteria = !isMock ? (CRITERIA_OPTIONS[type] || []) : [];
+  const missing = components.filter((c) => form.value.scores[c.id]?.band === "" || form.value.scores[c.id]?.band === null || form.value.scores[c.id]?.band === undefined || !bandValid(form.value.scores[c.id]?.band));
+  const planned = form.value.completionState === "planned";
+  const canSubmit = planned || missing.length === 0;
+  const setScore = (component: string, patch: any) => (form.value = { ...form.value, scores: { ...form.value.scores, [component]: { ...form.value.scores[component], ...patch } } });
+  const setCriterion = (component: string, criterion: string, band: string) => {
+    const cur = form.value.scores[component] || {};
+    setScore(component, { criteria: { ...(cur.criteria || {}), [criterion]: band } });
+  };
   const submit = async () => {
+    if (!planned && missing.length) return;
+    const scores: any[] = [];
+    for (const c of components) {
+      const s = form.value.scores[c.id];
+      if (!s || s.band === "" || s.band === null || s.band === undefined) continue;
+      const score: any = { component: c.id, band: Number(s.band) };
+      if (c.raw) {
+        if (s.rawCorrect !== "" && s.rawCorrect !== null && s.rawCorrect !== undefined) score.rawCorrect = Number(s.rawCorrect);
+        if (s.rawTotal !== "" && s.rawTotal !== null && s.rawTotal !== undefined) score.rawTotal = Number(s.rawTotal);
+      }
+      if (criteria.length && (s.criteria || {})) {
+        const list = Object.entries(s.criteria as Record<string, any>).filter(([, band]) => band !== "" && band !== null && band !== undefined)
+          .map(([criterion, band]) => ({ criterion, band: Number(band) }));
+        if (list.length) score.criteria = list;
+      }
+      scores.push(score);
+    }
     const body: any = {
-      assessmentDate: form.value.date || r.assessmentDate, type: r.type || form.value.type,
-      completionState: r.completionState || "completed", title: r.title, provider: r.provider,
-      scores: form.value.band !== null && form.value.band !== "" ? [{ component: r.type === "full-mock" ? "listening" : r.type, band: Number(form.value.band) }] : [],
+      assessmentDate: form.value.date, type, completionState: form.value.completionState,
+      title: form.value.title || null, provider: form.value.provider || null, sourceRef: form.value.sourceRef || null,
+      evaluator: form.value.evaluator || null, feedback: form.value.feedback || null,
+      durationMin: form.value.durationMin === "" || form.value.durationMin === null || form.value.durationMin === undefined ? null : Number(form.value.durationMin),
+      scores,
     };
     try {
       if (isNew) await apiPost("/api/ielts/assessments", body);
@@ -127,14 +287,49 @@ function AssessmentForm(editing: signal.Signal<any>, done: any) {
     } catch { /* client toasts the validation message */ }
   };
   return Dialog({
-    open: true, title: isNew ? "New IELTS assessment" : "Edit: " + (r.title || r.type),
+    open: true, title: isNew ? "New IELTS assessment" : "Edit: " + (r.title || r.type), width: "min(720px, 95vw)",
     onClose: () => { editing.value = null; aForm.value = null; },
-    children: html`<div>
-      <${Field} label="Assessment date"><${Input} type="date" value=${form.value.date || r.assessmentDate || ""} onInput=${(e: any) => (form.value = { ...form.value, date: e.target.value })} /><//>
-      <${Field} label="Band (0–9, half steps)" help="Entered manually from your scored practice or teacher feedback."><${Input} type="number" step="0.5" min="0" max="9" value=${nz(form.value.band, "")} onInput=${(e: any) => (form.value = { ...form.value, band: e.target.value })} /><//>
-      <p class="xs muted">Type: ${r.type} · provider: ${r.provider || "—"}</p>
+    children: html`<div class="stack" style=${"gap:10px"}>
+      <div class="grid-2">
+        <${Field} label="Assessment date"><${Input} type="date" value=${form.value.date} onInput=${(e: any) => (form.value = { ...form.value, date: e.target.value })} /><//>
+        <${Field} label="Type"><${Select} options=${IELTS_TYPE_OPTIONS} value=${type} disabled=${!isNew} onChange=${(e: any) => { form.value = { ...form.value, type: e.target.value, _type: e.target.value, scores: {} }; }} /><//>
+      </div>
+      <div class="grid-3">
+        <${Field} label="Status"><${Select} options=${[{ value: "planned", label: "Planned" }, { value: "completed", label: "Completed" }, { value: "reviewed", label: "Reviewed" }]} value=${form.value.completionState} onChange=${(e: any) => (form.value = { ...form.value, completionState: e.target.value })} /><//>
+        <${Field} label="Duration (min)"><${Input} type="number" min="1" max="600" value=${nz(form.value.durationMin, "")} onInput=${(e: any) => (form.value = { ...form.value, durationMin: e.target.value })} /><//>
+        <${Field} label="Evaluator"><${Input} value=${form.value.evaluator} onInput=${(e: any) => (form.value = { ...form.value, evaluator: e.target.value })} /><//>
+      </div>
+      <div class="grid-2">
+        <${Field} label="Title"><${Input} value=${form.value.title} onInput=${(e: any) => (form.value = { ...form.value, title: e.target.value })} /><//>
+        <${Field} label="Provider"><${Input} value=${form.value.provider} onInput=${(e: any) => (form.value = { ...form.value, provider: e.target.value })} /><//>
+      </div>
+      <div class="grid-2">
+        <${Field} label="Source reference"><${Input} value=${form.value.sourceRef} onInput=${(e: any) => (form.value = { ...form.value, sourceRef: e.target.value })} /><//>
+        <${Field} label="Feedback"><${Input} value=${form.value.feedback} onInput=${(e: any) => (form.value = { ...form.value, feedback: e.target.value })} /><//>
+      </div>
+      ${!planned ? html`<div>
+        <span class="kicker">Component bands (0–9, half steps)</span>
+        ${isMock ? html`<p class="xs muted" style=${"margin:2px 0 6px"}>A full mock requires all five component bands — Listening, Academic Reading, Writing, Speaking, and Overall.</p>` : null}
+        <div class="stack" style=${"gap:8px"}>
+          ${components.map((c) => {
+            const s = form.value.scores[c.id] || {};
+            return html`<div class="grid-3" key=${c.id} style=${"align-items:end;gap:8px"}>
+              <${Field} label=${c.label}><${Input} type="number" step="0.5" min="0" max="9" value=${nz(s.band, "")} onInput=${(e: any) => setScore(c.id, { band: e.target.value })} /><//>
+              ${c.raw ? html`<${Field} label="Raw correct"><${Input} type="number" min="0" value=${nz(s.rawCorrect, "")} onInput=${(e: any) => setScore(c.id, { rawCorrect: e.target.value })} /><//>` : null}
+              ${c.raw ? html`<${Field} label="Raw total"><${Input} type="number" min="1" value=${nz(s.rawTotal, "")} onInput=${(e: any) => setScore(c.id, { rawTotal: e.target.value })} /><//>` : null}
+            </div>`;
+          })}
+        </div>
+        ${!isMock && criteria.length ? html`<div style=${"margin-top:8px"}>
+          <span class="kicker">Criteria (optional)</span>
+          <div class="grid-2" style=${"margin-top:4px"}>
+            ${criteria.map((cr) => html`<${Field} label=${cr.label} key=${cr.value}><${Input} type="number" step="0.5" min="0" max="9" value=${nz((form.value.scores[type]?.criteria || {})[cr.value], "")} onInput=${(e: any) => setCriterion(type, cr.value, e.target.value)} /><//>`)}
+          </div>
+        </div>` : null}
+        ${missing.length && !planned ? html`<p class="error small" role="alert">${missing.length} component${missing.length === 1 ? "" : "s"} still need${missing.length === 1 ? "s" : ""} a band: ${missing.map((c) => c.label).join(", ")}.</p>` : null}
+      </div>` : html`<div class="banner info">${Icon({ name: "info", size: 16 })} Planned activities carry no bands; scores can be added when the activity is completed.</div>`}
     </div>`,
-    footer: [Button({ variant: "ghost", children: "Cancel", onClick: () => (editing.value = null) }), Button({ variant: "primary", children: isNew ? "Record" : "Save", onClick: submit })],
+    footer: [Button({ variant: "ghost", children: "Cancel", onClick: () => (editing.value = null) }), Button({ variant: "primary", disabled: !canSubmit, children: isNew ? "Record" : "Save", onClick: submit })],
   });
 }
 

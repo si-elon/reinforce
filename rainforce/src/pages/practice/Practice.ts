@@ -15,19 +15,54 @@ const EXAM_MODULES = [
   { id: "math", label: "Math", questions: 22, minutes: 35 },
 ] as const;
 
-// builder state
-const form = signal<any>({ mode: "learning", subject: "", difficulty: "", topic: "", size: 10 });
+// builder state. Deep links are honored on entry AND on SPA navigation
+// (ULT-021): /practice?topic=… and /practice?subject=… filter the builder;
+// the seeded plan hrefs (?math=…&reading=…) map to a topic list (math first).
+// User edits then own the form; the link filter is shown as a removable chip
+// so it is never a silent trap.
+const parseQuery = (search: string) => {
+  const qp = new URLSearchParams(search);
+  const topic = qp.get("topic") || "";
+  const math = qp.get("math") || "";
+  const reading = qp.get("reading") || "";
+  const subjectRaw = qp.get("subject") || "";
+  const difficultyRaw = qp.get("difficulty") || "";
+  const subject = ["math", "reading", "rw", "reading-writing"].includes(subjectRaw.toLowerCase())
+    ? (["math", "rw"].includes(subjectRaw.toLowerCase()) ? "Math" : "Reading & Writing")
+    : ["Math", "Reading & Writing"].includes(subjectRaw) ? subjectRaw : "";
+  const difficulty = ["Easy", "Medium", "Hard"].includes(difficultyRaw) ? difficultyRaw : "";
+  const topics = topic ? [topic] : math && reading ? [math, reading] : math ? [math] : reading ? [reading] : [];
+  return { subject, difficulty, topics };
+};
+const initialQuery = parseQuery(location.search);
+const linkFilterDismissed = signal(false);
+const linkedTopics = signal<string[]>(initialQuery.topics);
+const form = signal<any>({ mode: "learning", subject: initialQuery.subject, difficulty: initialQuery.difficulty, topic: initialQuery.topics.length === 1 ? initialQuery.topics[0] : "", size: 10 });
+const appliedQuery = signal<string | null>(null);
 const busy = signal(false);
 
 export function PracticePage() {
   const q = dataSignal("/api/questions?limit=120");
+  // Re-seed the builder when the query string changes (direct load, bookmark,
+  // or SPA navigation from a task/lesson link); user edits own the form
+  // between query changes.
+  const qp = location.search;
+  if (appliedQuery.value !== qp) {
+    appliedQuery.value = qp;
+    const parsed = parseQuery(qp);
+    linkedTopics.value = parsed.topics;
+    form.value = { mode: "learning", subject: parsed.subject, difficulty: parsed.difficulty, topic: parsed.topics.length === 1 ? parsed.topics[0] : "", size: 10 };
+    linkFilterDismissed.value = false;
+  }
   const start = async () => {
     busy.value = true;
     try {
       const filters: any = {};
       if (form.value.subject) filters.subject = form.value.subject;
       if (form.value.difficulty) filters.difficulty = form.value.difficulty;
-      if (form.value.topic) filters.topic = form.value.topic;
+      const topics = linkFilterDismissed.value ? [] : linkedTopics.value;
+      if (topics.length === 1) filters.topic = topics[0];
+      else if (topics.length > 1) filters.topics = topics;
       const body = form.value.mode === "exam"
         ? { mode: "exam", subject: form.value.subject === "Math" ? "math" : "rw" }
         : { mode: "learning", filters, size: Number(form.value.size) || 10 };
@@ -42,6 +77,9 @@ export function PracticePage() {
       <div><span class="kicker">Shared practice</span><h1 style=${"font-size:24px"}>Practice</h1>
         <p class="muted small" style=${"max-width:640px"}>Build a question set and keep it running in a server-side session — reloads resume. Learning mode reveals verdicts per question; the exam center hides everything until submit.</p></div>
     </div>
+    ${linkedTopics.value.length && !linkFilterDismissed.value ? html`<div class="banner info">${Icon({ name: "info", size: 16 })}
+      <span class="small">Linked filter: ${linkedTopics.value.join(" + ")}. ${form.value.subject ? "Subject: " + form.value.subject + "." : ""} ${form.value.difficulty ? "Difficulty: " + form.value.difficulty + "." : ""}</span>
+      <button class="btn btn-sm btn-subtle" onClick=${() => (linkFilterDismissed.value = true)}>Clear link filter</button></div>` : null}
     <${Card}>
       <div class="spread"><div><span class="kicker">Session builder</span><h3>New set</h3></div>
         <${Tabs2} /></div>
