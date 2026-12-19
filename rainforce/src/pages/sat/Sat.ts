@@ -4,7 +4,7 @@ import { html } from "htm/preact";
 import { signal } from "@preact/signals";
 import { navigate } from "../../router.ts";
 import { Card, Button, Badge, Progress, Icon, Tabs, StatCard, Skeleton, EmptyState, STATUS_VARIANT } from "../../ui/index.ts";
-import { dataSignal, minutes, fmtDate } from "../../lib/hooks.ts";
+import { dataSignal, minutes, fmtDate, refreshKey } from "../../lib/hooks.ts";
 import { apiPost } from "../../api/client.ts";
 import { toast } from "../../ui/index.ts";
 import { markSaving, markSaved, markFailed } from "../../state/store.ts";
@@ -92,7 +92,7 @@ export function TopicLessonPage({ topicId, page }: { topicId: string; page: stri
       // up to 19 times; findTaskFor never returned anything).
       await apiPost("/api/lessons/" + t.id + "-" + lessonPage.value + "/complete", {});
       markSaved(); toast("Lesson marked complete");
-      s.value.refetch();
+      refreshKey(`sat-topic-${t.id}-${lessonPage.value}`);
     } catch { markFailed(); }
   };
   return html`<div class="stack">

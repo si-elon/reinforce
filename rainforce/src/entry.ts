@@ -32,6 +32,7 @@ const RENDER: Record<string, (params: Record<string, string>) => any> = {
   "/plan": () => PlanPage(),
   "/plan/day/:n": ({ n }) => DayDetailPage({ n }),
   "/": () => MissionControlPage(),
+  "/mission": () => MissionControlPage(),
   "/overview": () => OverviewPage(),
   "/sat": () => SatOverviewPage(),
   "/sat/math": () => SatIndexPage({ subject: "math" }),

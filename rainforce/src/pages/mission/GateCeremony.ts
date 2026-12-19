@@ -6,7 +6,7 @@ import { signal } from "@preact/signals";
 import { navigate } from "../../router.ts";
 import { Badge, Button, EmptyState, StatCard, toast } from "../../ui/index.ts";
 import { apiGet, apiPost } from "../../api/client.ts";
-import { cachedSignal, fmtDate } from "../../lib/hooks.ts";
+import { cachedSignal, fmtDate, refreshKey } from "../../lib/hooks.ts";
 
 type GateDayProps = { day: string | number };
 
@@ -30,7 +30,7 @@ export function GateCeremonyPage({ day }: GateDayProps) {
       await apiPost(`/api/gates/${d}/apply`, { contingencyId: id });
       applyOpen.value = false;
       toast("Contingency applied — the day's plan is re-derived.");
-      s.value.refetch();
+      refreshKey(`gate-ceremony-${d}`);
       navigate("/mission");
     } catch (e: any) { toast(e.message || "Contingency could not be applied.", "err"); }
   };

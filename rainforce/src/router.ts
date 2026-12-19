@@ -32,18 +32,19 @@ export function navigate(path: string, replace = false) {
 }
 
 export function resolve(pathname: string): { def: RouteDef; params: Record<string, string> } | { redirect: string } | null {
+  const cleanPath = String(pathname).split(/[?#]/)[0] || "/";
   // Legacy deep links redirect through the shared map first.
-  const legacy = resolveLegacyPath(pathname, location.search || "");
-  if (legacy && legacy !== pathname) return { redirect: legacy };
+  const legacy = resolveLegacyPath(cleanPath, location.search || "");
+  if (legacy && legacy !== cleanPath) return { redirect: legacy };
   for (const def of registry) {
-    const params = match(def.path, pathname);
+    const params = match(def.path, cleanPath);
     if (params) return { def, params };
   }
   return null;
 }
 
 export function startRouter() {
-  window.addEventListener("popstate", () => { route.value = location.pathname; });
+  window.addEventListener("popstate", () => { route.value = `${location.pathname}${location.search}${location.hash}`; });
   document.addEventListener("click", (e) => {
     const target = (e.target as HTMLElement)?.closest?.("a");
     if (!target) return;

@@ -6,7 +6,7 @@ import { signal } from "@preact/signals";
 import { navigate } from "../../router.ts";
 import { Card, Button, Badge, Progress, Icon, EmptyState, toast } from "../../ui/index.ts";
 import { AndonButton, RecoveryBanner } from "../../ui/index.ts";
-import { dataSignal, minutes, fmtDate, dayPhase } from "../../lib/hooks.ts";
+import { dataSignal, minutes, fmtDate, dayPhase, refreshKey } from "../../lib/hooks.ts";
 import { apiPost } from "../../api/client.ts";
 import { MissionCard } from "./MissionCard.ts";
 
@@ -26,7 +26,7 @@ export function MissionControlPage() {
   const inRecovery = Boolean(data.inRecovery) || andonActive.value;
 
   const day = na ? Number(na.day) : 1;
-  const start = new Date("2026-12-17T00:00:00");
+  const start = new Date(`${m.campaignStart || "2026-12-19"}T00:00:00Z`);
   const date = new Date(start.getTime() + (day - 1) * 86400000).toISOString().slice(0, 10);
 
   const startBlock = async (action: any) => {
@@ -39,13 +39,33 @@ export function MissionControlPage() {
     navigate(action.route || "/plan");
   };
 
+  const closeBlock = async (action: any) => {
+    const blockId = data.activeBlockId;
+    if (!blockId) return;
+    try {
+      await apiPost(`/api/blocks/${encodeURIComponent(blockId)}/close`, { status: "completed", successCriteria: action?.successCriteria || [] });
+      refreshKey("api:/api/mission");
+      toast("Block closed — minutes and progress recorded.");
+    } catch (e: any) { toast(e.message || "Could not close block.", "err"); }
+  };
+
+  const abortBlock = async (action: any) => {
+    const blockId = data.activeBlockId;
+    if (!blockId) return;
+    try {
+      await apiPost(`/api/blocks/${encodeURIComponent(blockId)}/abort`, { reason: "Stopped by learner." });
+      refreshKey("api:/api/mission");
+      toast("Block aborted.");
+    } catch (e: any) { toast(e.message || "Could not abort block.", "err"); }
+  };
+
   const deferBlock = async (action: any) => {
     const reason = String(deferReason.value || "").trim();
     if (!reason) return;
     try {
       await apiPost("/api/evidence", { kind: "note", day: action.day, payload: { text: `Deferred: ${reason}`, blockId: action.blockId } });
       await apiPost("/api/plan/rederive", { trigger: "defer", reason });
-      mission.value.refetch();
+      refreshKey("api:/api/mission");
       toast("Deferred — reason logged, plan re-derived.");
     } catch (e: any) { toast(e.message || "Deferral failed.", "err"); }
   };
@@ -54,7 +74,7 @@ export function MissionControlPage() {
     try {
       await apiPost("/api/andon", { reason: andonActive.value ? undefined : "Learner stopped the line." });
       andonActive.value = true;
-      mission.value.refetch();
+      refreshKey("api:/api/mission");
       toast("Line stopped. Recovery mode: protected core takes priority.");
     } catch (e: any) { toast(e.message || "Andon failed.", "err"); }
   };
@@ -71,9 +91,9 @@ export function MissionControlPage() {
       </div>
     </div>
 
-    ${inRecovery ? html`<${RecoveryBanner} reason=${`${mission.value.data?.snapshot?.trigger || "Stop the line"} — ${inRecovery ? "protected core takes priority; everything else is deferred." : ""}`} onClear=${() => { andonActive.value = false; mission.value.refetch(); }} />` : null}
+    ${inRecovery ? html`<${RecoveryBanner} reason=${`${mission.value.data?.snapshot?.trigger || "Stop the line"} — ${inRecovery ? "protected core takes priority; everything else is deferred." : ""}`} onClear=${() => { andonActive.value = false; refreshKey("api:/api/mission"); }} />` : null}
 
-    ${na ? html`<${MissionCard} nextAction=${na} onStart=${startBlock} onDefer=${deferBlock} active=${Boolean(na.kind === "task" && na.blockId && /active/i.test(String(na.priorityClass)))}
+    ${na ? html`<${MissionCard} nextAction=${na} onStart=${startBlock} onClose=${closeBlock} onAbort=${abortBlock} onDefer=${deferBlock} active=${Boolean(data.activeBlockId)}
       deferOpen=${deferOpen.value} deferReason=${deferReason.value}
       onDeferToggle=${() => deferOpen.value = !deferOpen.value}
       onDeferChange=${(e: any) => deferReason.value = e.target.value}

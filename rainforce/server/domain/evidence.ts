@@ -97,7 +97,9 @@ export function validateEvidencePayload(kind: EvidenceKind, payload: any): strin
       if (unknown.length) return `Unknown payload field(s) for answer: ${unknown.join(", ")}.`;
       if (!isStr(payload.questionId)) return "answer requires a questionId.";
       if (!isStr(payload.selectedAnswer)) return "answer requires a selectedAnswer.";
-      if (!isBool(payload.correct)) return "answer requires a boolean correct.";
+      // correct is not accepted as a client-controlled grade. It may be
+      // present in legacy payloads, but the server recomputes it.
+      if (payload.correct !== undefined && !isBool(payload.correct)) return "answer correct must be a boolean.";
       if (!oneOf(payload.mode, ["learning", "exam"])) return "answer mode must be 'learning' or 'exam'.";
       if (payload.confidence !== undefined && payload.confidence !== null && !oneOf(payload.confidence, ["sure", "unsure", "guess"])) return "answer confidence must be 'sure', 'unsure', or 'guess'.";
       if (payload.topicId !== undefined && payload.topicId !== null && !isStr(payload.topicId)) return "answer topicId must be a string.";
@@ -293,16 +295,27 @@ export function recordEvidence(db: any, input: EvidenceInput): EvidenceResult {
   let topicId = input.topicId != null ? String(input.topicId) : (isStr(payload.topicId) ? String(payload.topicId) : null);
   if (kind === "answer") {
     if (!questionId) return { error: "answer evidence requires a questionId.", status: 400 };
-    const q = db.prepare("SELECT id, topic_id FROM questions WHERE id=?").get(questionId) as any;
+    const q = db.prepare("SELECT id, topic_id, answer_index, choices_json, question_type, difficulty FROM questions WHERE id=?").get(questionId) as any;
     if (!q) return { error: "Question not found.", status: 400 };
     questionId = q.id;
     if (!topicId) topicId = q.topic_id;
+    const selected = isStr(payload.selectedAnswer) ? String(payload.selectedAnswer).trim() : "";
+    let serverCorrect = false;
+    if (q.question_type === "spr") {
+      const accepted = JSON.parse(q.choices_json || "[]");
+      const entered = Number(selected);
+      serverCorrect = selected !== "" && Number.isFinite(entered) && accepted.length > 0 && Math.abs(entered - Number(accepted[0])) < 1e-8;
+    } else {
+      serverCorrect = selected === String(q.answer_index);
+    }
+    payload.correct = serverCorrect;
+    if (!payload.difficulty && q.difficulty) payload.difficulty = q.difficulty;
   }
 
   let day: number | null = null;
   if (input.day !== undefined && input.day !== null) {
     const d = Number(input.day);
-    if (!isInt(d) || d < 1 || d > 19) return { error: "day must be an integer between 1 and 19.", status: 400 };
+    if (!isInt(d) || d < 1 || d > 45) return { error: "day must be an integer between 1 and 45.", status: 400 };
     day = d;
   }
 

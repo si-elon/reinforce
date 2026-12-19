@@ -9,7 +9,7 @@ import { dataSignal, refreshKey, fmtDate } from "../../lib/hooks.ts";
 import { boot } from "../../state/store.ts";
 
 const dayDate = (day: number) => {
-  const start = String(boot.value?.campaignStart || "2026-12-12");
+  const start = String(boot.value?.campaignStart || "2026-12-19");
   const d = new Date(`${start}T00:00:00Z`);
   return new Date(d.getTime() + (day - 1) * 86400000).toISOString().slice(0, 10);
 };

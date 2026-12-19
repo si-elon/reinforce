@@ -143,7 +143,7 @@ export function buildRouter(db: any, dbPath: string) {
   r.route("POST", "/api/review/deviations/:id/answer", async (ctx) => {
     const body = await parseBody(ctx.req);
     const day = ctx.url.searchParams.get("day");
-    const result = review.submitRequiz(db, ctx.params.id, String(body.questionId || ""), String(body.selectedAnswer || ""), Boolean(body.correct), body.confidence, body.measuredMs, day ? Number(day) : undefined);
+    const result = review.submitRequiz(db, ctx.params.id, String(body.questionId || ""), String(body.selectedAnswer || ""), false, body.confidence, body.measuredMs, day ? Number(day) : undefined);
     if ((result as any).error) return err((result as any).error, (result as any).status);
     return json(result, 201);
   });
@@ -357,7 +357,7 @@ export function buildRouter(db: any, dbPath: string) {
   // ---- settings + state ---------------------------------------------------
   r.route("PATCH", "/api/settings", async (ctx) => {
     const body = await parseBody(ctx.req);
-    const allowed:any={deadline:/^20\d\d-\d\d-\d\d$/,dailyTargetHours:(v:any)=>Number.isFinite(v)&&v>=1&&v<=16,targetTotal:(v:any)=>Number.isInteger(v)&&v>=400&&v<=1600,targetRW:(v:any)=>Number.isInteger(v)&&v>=200&&v<=800,targetMath:(v:any)=>Number.isInteger(v)&&v>=200&&v<=800,theme:["system","light","dark"],textSize:["comfortable","large"],density:["standard","compact"],startDate:/^\d{4}-\d{2}-\d{2}$/};
+    const allowed:any={deadline:/^20\d\d-\d\d-\d\d$/,examDate:/^20\d\d-\d\d-\d\d$/,dailyTargetHours:(v:any)=>Number.isFinite(v)&&v>=1&&v<=16,targetTotal:(v:any)=>Number.isInteger(v)&&v>=400&&v<=1600,targetRW:(v:any)=>Number.isInteger(v)&&v>=200&&v<=800,targetMath:(v:any)=>Number.isInteger(v)&&v>=200&&v<=800,theme:["system","light","dark"],textSize:["comfortable","large"],density:["standard","compact"],startDate:/^\d{4}-\d{2}-\d{2}$/};
     const current=get(db,"SELECT * FROM settings WHERE id=1"); const next:any={...current,deadline:current.deadline,dailyTargetHours:current.daily_target_hours,targetTotal:current.target_total,targetRW:current.target_rw,targetMath:current.target_math,theme:current.theme,textSize:current.text_size,density:current.density};
     for (const [key,value] of Object.entries(body)) {
       if (!(key in allowed)) continue;
@@ -367,8 +367,18 @@ export function buildRouter(db: any, dbPath: string) {
     }
     if (next.targetRW+next.targetMath!==next.targetTotal && ("targetRW" in body || "targetMath" in body || "targetTotal" in body)) return err("Section targets must add up to the total target.");
     run(db,`UPDATE settings SET deadline=?,daily_target_hours=?,target_total=?,target_rw=?,target_math=?,theme=?,text_size=?,density=?,updated_at=? WHERE id=1`,next.deadline,next.dailyTargetHours,next.targetTotal,next.targetRW,next.targetMath,next.theme,next.textSize,next.density,now());
+    for (const [field, value] of Object.entries(body)) {
+      evidence.recordEvidence(db, { kind: "settings_change", day: plan.currentDay(db), payload: { field, oldValue: null, newValue: value }, source: "app" });
+    }
     if (typeof next.startDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(next.startDate)) {
       plan.setCampaignStart(db, next.startDate);
+    }
+    if (typeof body.examDate === "string") plan.setCampaignEnd(db, body.examDate);
+    if (typeof body.deadline === "string") plan.setCampaignEnd(db, body.deadline);
+    if (typeof body.dailyTargetHours === "number") {
+      const minutes = Math.round(body.dailyTargetHours * 60);
+      const scenario = minutes >= 480 ? "A8" : minutes >= 360 ? "B6" : "C5";
+      run(db, "UPDATE campaign SET daily_minutes_target=?,capacity_scenario=?,updated_at=? WHERE id=1", minutes, scenario, now());
     }
     return json({ok:true,settings:get(db,"SELECT * FROM settings WHERE id=1"),campaignStart:plan.campaignStart(db)});
   });

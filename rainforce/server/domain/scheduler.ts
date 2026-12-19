@@ -91,18 +91,21 @@ export function decide(state: DecideState, clock: Clock): NextAction {
 
   // ---- 1. GATE — gates are never silently skipped (invariant I-5) ---------
   const baselineMissing = state.baseline === null;
-  const day1Gate = day === 1 && baselineMissing;
+  const day1Gate = baselineMissing;
   const scoredToday = (d: number) => state.gateRuns.some((g) => g.day === d && g.scored);
-  const gateDue = state.gateDays.includes(day) && !scoredToday(day);
+  const overdueGate = state.gateDays
+    .filter((gateDay) => gateDay <= day)
+    .some((gateDay) => !scoredToday(gateDay));
+  const gateDue = overdueGate;
 
   if (day1Gate) {
     return {
       day, kind: "baseline_diagnostic", blockId: `gate-day-${day}`,
-      title: "Run Day 1 baseline diagnostic",
+      title: "Run baseline diagnostic",
       why: "Baseline is missing; quotas and trajectory cannot be honest without it.",
       durationMin: 134, quota: { items: 98 },
       successCriteria: ["Complete timed full diagnostic", "Record total/RW/Math and source", "Log misses into error loop"],
-      route: "/analytics/mocks", inputs: { day }, blocked: true, priorityClass: "gate",
+      route: "/data", inputs: { day, baseline: true }, blocked: true, priorityClass: "gate",
       fallback: { title: "Section simulation (non-adaptive)", route: "/practice/exam", why: "Use only if a Bluebook full test is unavailable; label it non-adaptive." },
     };
   }
@@ -126,7 +129,7 @@ export function decide(state: DecideState, clock: Clock): NextAction {
       why: `${state.openTribunal} open deviation(s) need cause, correction rule, and re-quiz before new volume.`,
       durationMin: 30, quota: { items: Math.min(10, state.openTribunal) },
       successCriteria: ["Record cause + correction rule", "Re-quiz missed items", "Close only after the exit rule"],
-      route: "/revision/mistakes", inputs: { openTribunal: state.openTribunal }, blocked: false, priorityClass: "deviation",
+      route: "/review/deviations", inputs: { openTribunal: state.openTribunal }, blocked: false, priorityClass: "deviation",
     };
   }
 
