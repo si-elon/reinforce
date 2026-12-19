@@ -1,6 +1,6 @@
 export const CAMPAIGN = {
-  startDate: "2026-12-12",
-  deadline: "2026-12-31",
+  startDate: "2026-12-19",
+  deadline: "2027-01-06",
   dailyTargetHours: 8,
   targetTotal: 1590,
   targetReadingWriting: 790,

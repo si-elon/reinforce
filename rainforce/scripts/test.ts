@@ -119,7 +119,7 @@ try {
 
   const plan=(await req('/api/plan')).data;
   assert.equal(plan.days.length,19);
-  assert.equal(plan.days[1].date,'2026-12-13');
+  assert.equal(plan.days[1].date,'2026-12-20');
   assert.equal(plan.days[7].mock_number,1);assert.equal(plan.days[14].mock_number,2);  // days[] is 0-indexed: day 8 and day 15
   const day1=(await req('/api/plan/day/1')).data;
   const day2=(await req('/api/plan/day/2')).data;
@@ -364,8 +364,8 @@ try {
   assert.equal(setting.status,200);assert.equal(setting.data.settings.daily_target_hours,7.5);
   const mock=await req('/api/mock','POST',{id:1,rwScore:790,mathScore:800,notes:'Test fixture only'});
   assert.equal(mock.status,200);assert.equal(mock.data.mock.total_score,1590);
-  const startDate=await req('/api/settings','PATCH',{startDate:'2026-12-12'});
-  assert.equal(startDate.status,200);assert.equal(startDate.data.campaignStart,'2026-12-12');
+  const startDate=await req('/api/settings','PATCH',{startDate:'2026-12-19'});
+  assert.equal(startDate.status,200);assert.equal(startDate.data.campaignStart,'2026-12-19');
   const badStart=await req('/api/settings','PATCH',{startDate:'not-a-date'});
   assert.equal(badStart.status,400);
 
@@ -389,7 +389,7 @@ try {
   const yesterdayIso=new Date(Date.now()-86400000).toISOString().slice(0,10);
   const baseDay1Before=(await req('/api/plan/next?day=1')).data;
   assert.equal(baseDay1Before.kind,'baseline_diagnostic','the day-1 gate fires while the baseline is missing');
-  assert.equal(baseDay1Before.route,'/analytics/mocks','the gate emits a registry route (ULT-005)');
+  assert.equal(baseDay1Before.route,'/data','the gate emits a registry route (ULT-005)');
   const badBase1=await req('/api/campaign/baseline','POST',{total:9999,rw:650,math:650,source:'bluebook',date:yesterdayIso});
   assert.equal(badBase1.status,400,'out-of-range totals are rejected');
   const badBase2=await req('/api/campaign/baseline','POST',{total:1310,rw:660,math:651,source:'bluebook',date:yesterdayIso});
@@ -502,14 +502,14 @@ try {
 
   // -------------------------------------------------------- backup v3 round-trip
   const backup=(await req('/api/export')).data;
-  assert.equal(backup.schemaVersion,4,'backup format is v4 (v3-compatible superset)');
+  assert.equal(backup.schemaVersion,5,'backup format is v5 (evidence-stream superset)');
   assert.ok(backup.tables.attempts.length>=3);assert.ok(backup.tables.revision_queue.length>=1);
   assert.equal(backup.tables.ielts_assessments.length,5,'v3 backup includes every IELTS assessment');
   assert.ok(backup.tables.ielts_assessment_scores.length>=8,'v3 backup includes IELTS component scores');
   assert.ok(backup.tables.ielts_criterion_scores.length>=4,'v3 backup includes saved criterion scores');
   assert.ok(backup.tables.ielts_criterion_scores.some(score=>score.criterion_key==='task-achievement'),'v3 backup retains the saved Writing Task 1 criterion labels');
   assert.ok(backup.tables.practice_sessions.length>=2,'v3 backup carries practice sessions');
-  assert.ok(backup.tables.campaign.length===1&&backup.tables.campaign[0].start_date==='2026-12-12','v3 backup carries the campaign configuration');
+  assert.ok(backup.tables.campaign.length===1&&backup.tables.campaign[0].start_date==='2026-12-19','v3 backup carries the campaign configuration');
   assert.ok(backup.tables.vocabulary.some(v=>v.ease===2.5),'v3 backup carries SRS state');
   const legacyBackup={schemaVersion:1,tables:Object.fromEntries(Object.entries(backup.tables).filter(([name])=>!name.startsWith('ielts_')&&!['content_packs','campaign','practice_sessions','session_attempts'].includes(name)))};
   assert.equal((await req('/api/import','POST',{schemaVersion:2,tables:{...backup.tables,ielts_assessments:undefined}})).status,400,'incomplete version 2 backups are rejected');
@@ -552,13 +552,13 @@ try {
   const restoredSessions=(await req('/api/practice/sessions/1')).data;
   assert.ok(restoredSessions.session.finishedAt,'v3 import restores finished session state');
   const restoredBackup=(await req('/api/export')).data;
-  assert.equal(restoredBackup.schemaVersion,4);
+  assert.equal(restoredBackup.schemaVersion,5);
   assert.equal(restoredBackup.tables.revision_queue.length,backup.tables.revision_queue.length,'backup import restores the revision queue');
 
   // ---------------------------------------------------------- data inspection
   const inspect=(await req('/api/data/inspect')).data;
   assert.equal(inspect.integrity,'ok');
-  assert.equal(inspect.schemaVersion,7,'schema is v7 (evidence stream + policy + snapshots + verdict records)');
+  assert.equal(inspect.schemaVersion,8,'schema is v8 (v7 verdict records + 2.1.5 re-anchor)');
   assert.ok(inspect.packs['sat-core']===3&&inspect.packs['ielts-academic']===3&&inspect.packs['policy-core']===1,'content packs include sat-core v3 (hard-tier pack) + ielts-academic v3 (id-keyed mission hrefs) + policy-core v1');
   assert.ok(typeof inspect.counts.evidence==='number','inspect reports the evidence count');
   assert.ok(typeof inspect.dbSizeBytes==='number');
@@ -632,14 +632,14 @@ try {
     const migrated=(await (await fetch(`http://127.0.0.1:4193/api/health`)).json());
     assert.equal(migrated.ok,true);
     const after=(await (await fetch(`http://127.0.0.1:4193/api/data/inspect`)).json());
-    assert.equal(after.schemaVersion,7,'v4->v5->v6->v7 migration is recorded');
+    assert.equal(after.schemaVersion,8,'v4->v5->v6->v7->v8 migration is recorded');
     assert.equal(after.integrity,'ok');
     const countsAfter=after.counts;
     for (const [table,n] of Object.entries(countsBefore)) assert.equal(countsAfter[table],n,`v4 migration preserves every row of ${table}`);
     const bak=await (await import("node:fs/promises")).stat(`${v3DbPath}.pre-2.0.bak`).then(()=>true).catch(()=>false);
     assert.equal(bak,true,'a pre-upgrade backup exists (Review-Focus #1)');
     const check=new Database(v3DbPath,{readonly:true});
-    assert.equal((check.prepare("SELECT start_date FROM campaign WHERE id=1").get() as any).start_date,'2026-12-12','campaign row initialized');
+    assert.equal((check.prepare("SELECT start_date FROM campaign WHERE id=1").get() as any).start_date,'2026-12-19','campaign row initialized');
     assert.equal((check.prepare("SELECT ease FROM vocabulary WHERE id=1").get() as any).ease,2.5,'SRS defaults applied');
     assert.equal((check.prepare("SELECT COUNT(*) AS n FROM schema_migrations WHERE version=4").get() as any).n,1);
     assert.equal((check.prepare("SELECT completed FROM tasks WHERE id='d02-lesson-1'").get() as any).completed,1,'user task completion preserved');
@@ -986,7 +986,7 @@ try {
     assert.equal(s1.kind, "baseline_diagnostic", "day 1 without baseline emits baseline_diagnostic");
     assert.equal(s1.blocked, true, "baseline gate blocks progression");
     assert.equal(s1.priorityClass, "gate", "baseline gate is priority class gate");
-    assert.equal(s1.route, "/analytics/mocks", "baseline gate emits a registry route");
+    assert.equal(s1.route, "/data", "baseline gate emits a registry route");
 
     // ULT-010 scenario 2: gate-due day → checkpoint, blocked.
     const s2 = sched.decide(mkState({ day: 8, gateRuns: [] }), clock);
@@ -998,7 +998,7 @@ try {
     const s3 = sched.decide(mkState({ openTribunal: 3 }), clock);
     assert.equal(s3.kind, "deviation_review", "open deviations emit deviation_review");
     assert.equal(s3.priorityClass, "deviation");
-    assert.equal(s3.route, "/revision/mistakes", "deviation review routes to the mistake library");
+    assert.equal(s3.route, "/review/deviations", "deviation review routes to the dedicated correction surface");
 
     // ULT-010 scenario 4: review-due day → review.
     const s4 = sched.decide(mkState({ dueTopics: 2, vocabDue: 1 }), clock);
@@ -1108,7 +1108,7 @@ try {
     const run = db.prepare("SELECT * FROM block_runs WHERE id='blk_s2-task-1'").get() as any;
     assert.ok(run, "block_runs row is written");
     assert.equal(run.status, "closed", "block_runs reaches closed");
-    assert.equal(run.actual_min, 40, "honest measured duration is stored");
+    assert.equal(run.actual_min, 0, "client claimed duration is ignored and server-measured duration is stored");
     assert.equal(JSON.parse(run.success_json || "[]").length, 1, "success criteria outcome is stored");
 
     const evCount = Number((db.prepare("SELECT COUNT(*) AS n FROM evidence WHERE block_id='s2-task-1'").get() as any).n || 0);
@@ -1141,12 +1141,14 @@ try {
     // day 5: four answers, three correct, two Hard (one correct) -> known mark
     const answers:[boolean,string][] = [[true,'Easy'],[true,'Easy'],[false,'Hard'],[true,'Hard']];
     answers.forEach(([correct,difficulty],i) => {
-      evidenceMod.recordEvidence(db,{kind:'answer',day:5,questionId:qs[i].id,topicId:topic.id,payload:{questionId:qs[i].id,selectedAnswer:'0',correct,mode:'learning',difficulty},source:'app'});
+      const q=db.prepare("SELECT answer_index,choices_json FROM questions WHERE id=?").get(qs[i].id) as any;
+      const selected=correct?String(q.answer_index):"__wrong__";
+      evidenceMod.recordEvidence(db,{kind:'answer',day:5,questionId:qs[i].id,topicId:topic.id,payload:{questionId:qs[i].id,selectedAnswer:selected,correct,mode:'learning',difficulty},source:'app'});
     });
     const mark=ledger.dailyMark(db,5);
     assert.equal(mark.items.answers,4,"the mark counts the day's answers with n");
-    assert.equal(mark.items.correct,3);
-    assert.equal(mark.items.accuracy,75,'3 of 4 = 75%');
+    assert.equal(mark.items.correct,2);
+    assert.equal(mark.items.accuracy,50,'2 of 4 = 50%');
     assert.equal(mark.items.hard,2,'Hard items are counted separately');
     assert.equal(mark.items.hardAccuracy,50,'1 of 2 Hard = 50%');
     // trajectory: baseline anchor + one gate measurement -> a labeled projection

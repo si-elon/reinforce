@@ -7,6 +7,8 @@ import { Button, Badge } from "../../ui/index.ts";
 export type MissionCardProps = {
   nextAction: any;
   onStart: (action: any) => void;
+  onClose: (action: any) => void;
+  onAbort: (action: any) => void;
   onDefer: (action: any, reason: string) => void;
   active: boolean;
   deferOpen: boolean;
@@ -17,7 +19,7 @@ export type MissionCardProps = {
 };
 
 export function MissionCard({
-  nextAction, onStart, onDefer, active, deferOpen, deferReason, onDeferToggle, onDeferChange, onDeferSubmit,
+  nextAction, onStart, onClose, onAbort, onDefer, active, deferOpen, deferReason, onDeferToggle, onDeferChange, onDeferSubmit,
 }: MissionCardProps) {
   const na = nextAction;
   if (!na) return null;
@@ -51,6 +53,8 @@ export function MissionCard({
     <div class="mission-card-actions">
       ${showStart ? html`<${Button} variant="primary" icon="play" onClick=${() => onStart(na)}>${openLabel}</${Button}>` : null}
       ${showResume ? html`<${Button} variant="primary" icon="play" onClick=${() => onStart(na)}>Resume block</${Button}>` : null}
+      ${active ? html`<${Button} variant="primary" icon="check" onClick=${() => onClose(na)}>Close block</${Button}>` : null}
+      ${active ? html`<${Button} icon="stop" onClick=${() => onAbort(na)}>Abort</${Button}>` : null}
       ${!blocked && !recovering && !complete ? html`<${Button} icon="pause" onClick=${onDeferToggle}>Defer with reason</${Button}>` : null}
       ${na.fallback && blocked ? html`<${Button} size="sm" onClick=${() => onStart(na.fallback)}>${na.fallback.title}</${Button}>` : null}
     </div>

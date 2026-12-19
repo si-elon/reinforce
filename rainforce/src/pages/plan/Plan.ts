@@ -4,7 +4,7 @@ import { html } from "htm/preact";
 import { signal } from "@preact/signals";
 import { navigate } from "../../router.ts";
 import { Card, Button, Badge, Progress, Icon, Drawer, Skeleton, EmptyState } from "../../ui/index.ts";
-import { dataSignal, minutes, dayPhase, fmtDate } from "../../lib/hooks.ts";
+import { dataSignal, minutes, dayPhase, fmtDate, refreshKey } from "../../lib/hooks.ts";
 
 const drawerTask = signal<any>(null);
 
@@ -20,7 +20,7 @@ export function PlanPage() {
     <div class="page-head">
       <div><span class="kicker">Campaign</span><h1 style=${"font-size:24px"}>The 19-day plan</h1>
       <p class="muted small" style=${"max-width:640px"}>A fixed arc: foundation, two official checkpoints, correction, consolidation, and a light final taper. Day details keep the tasks and IELTS missions in one place.</p></div>
-      <${Button} icon="refresh" onClick=${() => plan.value.refetch()}>Refresh<//>
+      <${Button} icon="refresh" onClick=${() => refreshKey("api:/api/plan")}>Refresh<//>
     </div>
     ${na ? html`<${Card}><div class="spread"><div><span class="kicker">Next action</span><h3>${na.title}</h3><p class="small muted" style=${"margin:6px 0 0"}>${na.why || ''}</p></div><${Badge} variant=${na.blocked ? 'warning' : 'accent'}>${na.kind || 'next'}</${Badge}></div><div class="row" style=${"gap:10px;margin-top:10px;flex-wrap:wrap"}>${na.durationMin ? Badge({children: `${na.durationMin} min`}) : null}${na.quota?.items ? Badge({children: `${na.quota.items} items`}) : null}${na.route ? Button({size:'sm',variant:'primary',icon:'play',children:'Open',onClick:()=>navigate(na.route)}) : null}</div></${Card}>` : null}
     ${phases.map((phase) => {

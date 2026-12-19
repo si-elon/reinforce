@@ -190,7 +190,7 @@ export function SettingsPage() {
     // ULT-021: the stray dead POST to /api/settings (a 404 swallowed by the
     // catch) is removed — one PATCH, no phantom request in the network log.
     const res = await fetch("/api/settings", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({
-      deadline: form.value.deadline, dailyTargetHours: Number(form.value.daily_target_hours),
+      deadline: form.value.deadline, examDate: form.value.deadline, dailyTargetHours: Number(form.value.daily_target_hours),
       targetTotal: Number(form.value.target_total), targetRW: Number(form.value.target_rw), targetMath: Number(form.value.target_math),
     }) });
     if (res.ok) { markSaved(); toast("Settings saved"); await loadBootstrap(); } else { markFailed(); const e = await res.json(); toast(e.error || "Invalid settings", "err"); }
@@ -228,7 +228,7 @@ export function SettingsPage() {
 }
 
 function StartDateControl() {
-  const value = signal(boot.value?.campaignStart || "2026-12-12");
+  const value = signal(boot.value?.campaignStart || "2026-12-19");
   const save = async () => {
     markSaving();
     const res = await fetch("/api/settings", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ startDate: value.value }) });

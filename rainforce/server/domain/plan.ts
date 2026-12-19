@@ -4,7 +4,8 @@
 import { readFileSync } from "node:fs";
 import { now } from "../http/respond.ts";
 
-const START_DATE_DEFAULT = "2026-12-12";
+const START_DATE_DEFAULT = "2026-12-19";
+const EXAM_DATE_DEFAULT = "2027-01-06";
 
 // Version single-source (ULT-001): package.json is the only place the version
 // is written. The client bundle gets the same value injected at build time
@@ -13,18 +14,51 @@ const START_DATE_DEFAULT = "2026-12-12";
 export const APP_VERSION: string = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 export const currentDay = (db: any): number => {
-  const row = db.prepare("SELECT start_date FROM campaign WHERE id=1").get() as any;
-  const start = new Date(`${String(row?.start_date || START_DATE_DEFAULT)}T00:00:00`);
+  const row = db.prepare("SELECT start_date, exam_date FROM campaign WHERE id=1").get() as any;
+  const start = new Date(`${String(row?.start_date || START_DATE_DEFAULT)}T00:00:00Z`);
+  const end = new Date(`${String(row?.exam_date || EXAM_DATE_DEFAULT)}T00:00:00Z`);
+  const length = Math.max(1, Math.min(45, Math.floor((end.getTime() - start.getTime()) / 86400000) + 1));
   const diff = Math.floor((new Date(new Date().toDateString()).getTime() - start.getTime()) / 86400000) + 1;
-  return Math.max(1, Math.min(19, diff));
+  return Math.max(1, Math.min(length, diff));
 };
 
 export const campaignStart = (db: any): string =>
   String((db.prepare("SELECT start_date FROM campaign WHERE id=1").get() as any)?.start_date || START_DATE_DEFAULT);
 
 export const setCampaignStart = (db: any, date: string) => {
-  db.prepare("UPDATE campaign SET start_date=?,updated_at=? WHERE id=1").run(date, now());
+  const campaign = db.prepare("SELECT exam_date FROM campaign WHERE id=1").get() as any;
+  const examDate = String(campaign?.exam_date || EXAM_DATE_DEFAULT);
+  const start = new Date(`${date}T00:00:00Z`);
+  const end = new Date(`${examDate}T00:00:00Z`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) throw new Error("Start date must be on or before exam date.");
+  db.transaction(() => {
+    db.prepare("UPDATE campaign SET start_date=?,updated_at=? WHERE id=1").run(date, now());
+    const length = Math.min(45, Math.floor((end.getTime() - start.getTime()) / 86400000) + 1);
+    for (let day = 1; day <= length; day++) {
+      const iso = new Date(start.getTime() + (day - 1) * 86400000).toISOString().slice(0, 10);
+      db.prepare("UPDATE days SET date=? WHERE day_num=?").run(iso, day);
+    }
+    db.prepare("UPDATE mock_tests SET test_date=? WHERE planned_day=?").run(new Date(start.getTime() + 7 * 86400000).toISOString().slice(0, 10), 8);
+    db.prepare("UPDATE mock_tests SET test_date=? WHERE planned_day=?").run(new Date(start.getTime() + 14 * 86400000).toISOString().slice(0, 10), 15);
+  })();
 };
+
+  export const setCampaignEnd = (db: any, date: string) => {
+    const campaign = db.prepare("SELECT start_date FROM campaign WHERE id=1").get() as any;
+    const startDate = String(campaign?.start_date || START_DATE_DEFAULT);
+    const start = new Date(`${startDate}T00:00:00Z`);
+    const end = new Date(`${date}T00:00:00Z`);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) throw new Error("Exam date must be on or after start date.");
+    const length = Math.max(1, Math.min(45, Math.floor((end.getTime()-start.getTime())/86400000)+1));
+    db.transaction(() => {
+      db.prepare("UPDATE campaign SET exam_date=?,updated_at=? WHERE id=1").run(date, now());
+      db.prepare("UPDATE settings SET deadline=? WHERE id=1").run(date);
+      for (let day=1; day<=length; day++) {
+        const iso = new Date(start.getTime()+((day-1)*86400000)).toISOString().slice(0,10);
+        db.prepare("UPDATE days SET date=? WHERE day_num=?").run(iso, day);
+      }
+    })();
+  };
 
 export const dayWithTasks = (db: any, dayNum: number) => {
   const day = db.prepare("SELECT * FROM days WHERE day_num=?").get(dayNum);
@@ -80,17 +114,23 @@ const hasTable = (db:any, t:string) => Boolean(db.prepare("SELECT name FROM sqli
 const hasColumn = (db:any, table:string, column:string) => (db.prepare(`PRAGMA table_info(${table})`).all() as any[]).some((c:any) => c.name === column);
 
 export const nextAction = (db: any, dayNum?: number) => {
-  const day = Math.max(1, Math.min(19, Number(dayNum || currentDay(db))));
+  const campaign:any = hasTable(db,'campaign') ? (db.prepare("SELECT * FROM campaign WHERE id=1").get() || {}) : {};
+  const end = new Date(`${String(campaign.exam_date || EXAM_DATE_DEFAULT)}T00:00:00Z`);
+  const start = new Date(`${String(campaign.start_date || START_DATE_DEFAULT)}T00:00:00Z`);
+  const campaignLength = Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) ? 19 : Math.max(1, Math.min(45, Math.floor((end.getTime()-start.getTime())/86400000)+1));
+  const day = Math.max(1, Math.min(campaignLength, Number(dayNum || currentDay(db))));
   const dayRow:any = dayWithTasks(db, day);
   const settings:any = db.prepare("SELECT * FROM settings WHERE id=1").get() || {};
-  const campaign:any = hasTable(db,'campaign') ? (db.prepare("SELECT * FROM campaign WHERE id=1").get() || {}) : {};
   const dueTopics = Number((db.prepare("SELECT COUNT(*) AS n FROM revision_queue WHERE next_due<=?").get(now()) as any)?.n || 0);
   const vocabDue = Number((db.prepare("SELECT COUNT(*) AS n FROM vocabulary WHERE next_review IS NOT NULL AND next_review<=?").get(now()) as any)?.n || 0);
   const openTribunal = hasTable(db,'tribunal_items') ? Number((db.prepare("SELECT COUNT(*) AS n FROM tribunal_items WHERE status='open'").get() as any)?.n || 0) : 0;
   const baselineMissing = !(Number(campaign.baseline_total) > 0);
-  const gateDays = new Set([8,15,18]);
+  const gateDays = new Set([8,15]);
   const gateRun = hasTable(db,'gate_runs') ? db.prepare("SELECT * FROM gate_runs WHERE day=? ORDER BY created_at DESC LIMIT 1").get(day) : null;
-  const gateRequired = (day === 1 && baselineMissing) || (gateDays.has(day) && !gateRun);
+  const overdueGate = [...gateDays].filter((gateDay) => gateDay <= day && gateDay <= campaignLength).some((gateDay) =>
+    hasTable(db,'gate_runs') ? !db.prepare("SELECT 1 FROM gate_runs WHERE day=? LIMIT 1").get(gateDay) : true
+  );
+  const gateRequired = baselineMissing || overdueGate;
   const nextTask = (dayRow?.tasks||[]).find((t:any)=>!t.completed);
   if (gateRequired) {
     return {
@@ -98,7 +138,7 @@ export const nextAction = (db: any, dayNum?: number) => {
       title: day===1 ? 'Run Day 1 baseline diagnostic' : `Run Day ${day} checkpoint gate`,
       why: day===1 ? 'Baseline is missing; quotas and trajectory cannot be honest without it.' : 'Protected checkpoint is due; scheduler blocks normal progression until recorded.',
       durationMin: day===1 ? 134 : 134, quota: { items: 98 }, successCriteria: ['Complete timed full diagnostic/checkpoint','Record total/RW/Math and source','Log misses into error loop'],
-      route: '/analytics/mocks', inputs: { day }, blocked: true,
+      route: '/data', inputs: { day, baseline: true }, blocked: true,
       fallback: { title: 'Section simulation (non-adaptive)', route: '/practice/exam', why: 'Use only if Bluebook full test unavailable; label as non-adaptive simulation.' }
     };
   }

@@ -2,7 +2,7 @@
 
 A private, local-first Rainforce SAT + IELTS Academic learning application. It keeps SAT and IELTS Academic in one application, with guided IELTS lessons, fixed missions, official/partner external practice links, resource references, and manual assessment tracking alongside the existing SAT curriculum, vocabulary, revision, analytics, and local persistence. The 2.x engine line (the Mission Control re-conception build) has landed real learner-facing capability across its slices — score entry, baseline capture, honest timing, the daily ledger, the campaign verdict, and IELTS poka-yoke — with every existing study record preserved. The current package version is single-sourced in [`package.json`](package.json).
 
-## What is new in 2.1.4
+## What is new in 2.1.5
 
 - **Ledger — the daily mark (NL5):** a `/ledger` screen computes the day's mark from the evidence stream (minutes planned/actual, items by difficulty, accuracy with n, capacity spent, sleep/energy), charts the baseline-anchored trajectory vs goal (labeled projected, confidence by n), and evaluates the policy-driven risk-off triggers (sleep, accuracy, capacity, deviation backlog, missed day) against recorded evidence.
 - **Verdict report (NL7):** a `/verdict` screen assembles the campaign's whole story — baseline → gates → trajectory → clear-rate → capacity → IELTS coverage → honest projection → cycle decision — as an immutable, exportable record; assembly is deterministic and evidence-only.

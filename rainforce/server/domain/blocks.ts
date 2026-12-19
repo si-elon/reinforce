@@ -299,12 +299,19 @@ export function answerBlock(db: any, blockId: string, body: any, clockNow: strin
   if (active !== blockId) return { error: `Block ${blockId} is not the active block.`, status: 409 };
   const questionId = body?.questionId;
   if (typeof questionId !== "string" || !questionId) return { error: "answer requires a questionId.", status: 400 };
-  const q = get(db, "SELECT id, topic_id FROM questions WHERE id=?", questionId) as any;
+  const q = get(db, "SELECT id, topic_id, answer_index, choices_json, question_type, difficulty FROM questions WHERE id=?", questionId) as any;
   if (!q) return { error: "Question not found.", status: 404 };
-
-  const payload: any = { questionId, selectedAnswer: String(body.selectedAnswer ?? ""), correct: Boolean(body.correct), mode: body.mode || "learning", topicId: q.topic_id };
+  let serverCorrect = false;
+  if (q.question_type === "spr") {
+    const accepted = JSON.parse(q.choices_json || "[]");
+    const entered = Number(String(body.selectedAnswer ?? "").trim());
+    serverCorrect = String(body.selectedAnswer ?? "").trim() !== "" && Number.isFinite(entered) && accepted.length > 0 && Math.abs(entered - Number(accepted[0])) < 1e-8;
+  } else {
+    serverCorrect = String(body.selectedAnswer ?? "").trim() === String(q.answer_index);
+  }
+  const payload: any = { questionId, selectedAnswer: String(body.selectedAnswer ?? ""), correct: serverCorrect, mode: body.mode || "learning", topicId: q.topic_id };
   if (body.confidence && ["sure", "unsure", "guess"].includes(body.confidence)) payload.confidence = body.confidence;
-  if (body.difficulty && ["Easy", "Medium", "Hard"].includes(body.difficulty)) payload.difficulty = body.difficulty;
+  if (q.difficulty && ["Easy", "Medium", "Hard"].includes(q.difficulty)) payload.difficulty = q.difficulty;
 
   const ev = recordEvidence(db, { kind: "answer", day, blockId, questionId, topicId: q.topic_id, payload, source: "app" });
   if ((ev as any).error) return { error: (ev as any).error, status: 400 };
@@ -321,7 +328,11 @@ export function closeBlock(db: any, blockId: string, body: any, clockNow: string
   if (!["completed", "partial", "aborted"].includes(status)) return { error: "status must be 'completed', 'partial', or 'aborted'.", status: 400 };
   const successCriteria = Array.isArray(body?.successCriteria) ? body.successCriteria.filter((s: any) => typeof s === "string") : [];
   const payload: any = { blockId, status, successCriteria };
-  if (body.actualMin != null) payload.actualMin = Number(body.actualMin);
+  const started = db.prepare("SELECT recorded_at FROM evidence WHERE kind='block_started' AND block_id=? ORDER BY seq DESC LIMIT 1").get(blockId) as any;
+  const startedMs = started ? new Date(String(started.recorded_at)).getTime() : new Date(clockNow).getTime();
+  const measuredNow = new Date(clockNow).getTime();
+  const serverActualMin = Math.max(0, Math.round((measuredNow - startedMs) / 60000));
+  payload.actualMin = serverActualMin;
   if (body.actualItems != null) payload.actualItems = Number(body.actualItems);
   if (body.notes != null) payload.notes = String(body.notes);
 
@@ -355,6 +366,8 @@ const knownBlock = (db: any, day: number, blockId: string): Block | null => {
 
 export type MissionResult = {
   nextAction: any; // NextAction
+  campaignStart: string;
+  activeBlockId: string | null;
   dayProgress: { admitted: number; closed: number; deferred: number; minutesSpent: number; capacityMinutes: number };
   snapshot: DaySnapshot;
   inRecovery: boolean;
@@ -370,6 +383,8 @@ export function missionAction(db: any, day: number | undefined, clock: { now: st
   const minutesSpent = minutesSpentToday(db, d);
   return {
     nextAction,
+    campaignStart: String((get(db, "SELECT start_date FROM campaign WHERE id=1") as any)?.start_date || "2026-12-19"),
+    activeBlockId: activeBlockId(db, d),
     dayProgress: { admitted: state.admitted.length, closed, deferred: snapshot.deferred.length, minutesSpent, capacityMinutes: state.capacityMinutes },
     snapshot,
     inRecovery: Boolean(state.recovery?.active),

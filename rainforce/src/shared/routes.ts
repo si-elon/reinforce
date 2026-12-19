@@ -16,6 +16,7 @@ export const ROUTES: readonly RouteSpec[] = [
   { path: "/plan", title: "Plan", group: "workspace", sub: "The 19-day campaign spine (read-only archive)" },
   { path: "/plan/day/:n", title: "Plan · Day", group: "workspace", sub: "Day detail" },
   { path: "/", title: "Mission Control", group: "workspace", sub: "The one next action" },
+  { path: "/mission", title: "Mission Control", group: "workspace", sub: "Mission Control alias" },
   { path: "/overview", title: "Overview", group: "workspace", sub: "What do I do now" },
   { path: "/ledger", title: "Ledger", group: "workspace", sub: "Daily mark, trajectory, risk-off (NL5)" },
   { path: "/verdict", title: "Verdict", group: "workspace", sub: "The campaign's whole story (NL7)" },

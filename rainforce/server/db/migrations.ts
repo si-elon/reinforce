@@ -87,6 +87,7 @@ function applyV4(db: any, dbPath: string) {
     CREATE TABLE IF NOT EXISTS campaign (
       id INTEGER PRIMARY KEY CHECK(id=1),
       start_date TEXT NOT NULL DEFAULT '2026-12-12',
+      exam_date TEXT NOT NULL DEFAULT '2027-01-06',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -119,7 +120,7 @@ function applyV4(db: any, dbPath: string) {
   if (!hasColumn(db, "vocabulary_reviews", "ease_after")) db.exec("ALTER TABLE vocabulary_reviews ADD COLUMN ease_after REAL");
   if (!hasColumn(db, "mastery", "lessons_read")) db.exec("ALTER TABLE mastery ADD COLUMN lessons_read TEXT");
   if (!hasColumn(db, "settings", "revision_config_json")) db.exec("ALTER TABLE settings ADD COLUMN revision_config_json TEXT NOT NULL DEFAULT '{}'");
-  db.prepare("INSERT OR IGNORE INTO campaign(id,start_date,created_at,updated_at) VALUES(1,'2026-12-12',?,?)").run(now(), now());
+  db.prepare("INSERT OR IGNORE INTO campaign(id,start_date,exam_date,created_at,updated_at) VALUES(1,'2026-12-19','2027-01-06',?,?)").run(now(), now());
   // Existing vocabulary rows adopt SRS v2 defaults; existing next_review dates
   // remain authoritative (documented migration rule).
   db.exec("UPDATE vocabulary SET ease=2.5, reps=0, lapse=0 WHERE ease IS NULL OR reps IS NULL OR lapse IS NULL");
@@ -186,6 +187,7 @@ function applyV5(db: any) {
   ensureColumn(db, "campaign", "baseline_math", "baseline_math INTEGER");
   ensureColumn(db, "campaign", "baseline_source", "baseline_source TEXT");
   ensureColumn(db, "campaign", "baseline_at", "baseline_at TEXT");
+  ensureColumn(db, "campaign", "exam_date", "exam_date TEXT NOT NULL DEFAULT '2027-01-06'");
   ensureColumn(db, "campaign", "capacity_scenario", "capacity_scenario TEXT NOT NULL DEFAULT 'A8'");
   ensureColumn(db, "campaign", "daily_minutes_target", "daily_minutes_target INTEGER NOT NULL DEFAULT 480");
   ensureColumn(db, "campaign", "deadline_verified", "deadline_verified INTEGER NOT NULL DEFAULT 0");
@@ -307,6 +309,31 @@ function applyV7(db: any) {
   db.prepare("INSERT INTO schema_migrations(version,applied_at) VALUES(7,?)").run(now());
 }
 
+function applyV8(db: any) {
+  // Rainforce 2.1.5: re-anchor legacy 2026-12-12 campaigns to the 19-day
+  // 2026-12-19..2027-01-06 default. Logical day numbers remain stable.
+  ensureColumn(db, "campaign", "exam_date", "exam_date TEXT NOT NULL DEFAULT '2027-01-06'");
+  const campaign = db.prepare("SELECT start_date, exam_date FROM campaign WHERE id=1").get() as any;
+  let start = String(campaign?.start_date || "2026-12-19");
+  if (start === "2026-12-12") start = "2026-12-19";
+  let exam = String(campaign?.exam_date || "2027-01-06");
+  if (campaign?.exam_date === "2026-12-31") exam = "2027-01-06";
+  db.prepare("UPDATE campaign SET start_date=?,exam_date=?,updated_at=? WHERE id=1").run(start, exam, now());
+  const startMs = new Date(`${start}T00:00:00Z`).getTime();
+  const endMs = new Date(`${exam}T00:00:00Z`).getTime();
+  if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && startMs <= endMs) {
+    const length = Math.min(45, Math.floor((endMs - startMs) / 86400000) + 1);
+    for (let day = 1; day <= length; day++) {
+      const iso = new Date(startMs + (day - 1) * 86400000).toISOString().slice(0, 10);
+      db.prepare("UPDATE days SET date=? WHERE day_num=?").run(iso, day);
+    }
+    db.prepare("UPDATE mock_tests SET test_date=? WHERE planned_day=?").run(new Date(startMs + 7 * 86400000).toISOString().slice(0, 10), 8);
+    db.prepare("UPDATE mock_tests SET test_date=? WHERE planned_day=?").run(new Date(startMs + 14 * 86400000).toISOString().slice(0, 10), 15);
+  }
+  db.prepare("UPDATE settings SET deadline=? WHERE id=1").run(exam);
+  db.prepare("INSERT INTO schema_migrations(version,applied_at) VALUES(8,?)").run(now());
+}
+
 function applyV6(db: any) {
   // Version 6 (Rainforce 2.1.2, slice S1): additive only — the evidence stream,
   // versioned policy data, and day-plan snapshots (data_model.md §1). The seven
@@ -391,6 +418,11 @@ export async function applyMigrations(db: any, dbPath: string): Promise<{ upgrad
     // (additive new table; existing databases keep every byte of data).
     backupPath = await preUpgradeBackup(db, dbPath, "pre-2.1.4.bak");
     db.transaction(() => applyV7(db))();
+    upgraded = true;
+  }
+  if (!db.prepare("SELECT version FROM schema_migrations WHERE version=8").get()) {
+    backupPath = await preUpgradeBackup(db, dbPath, "pre-2.1.5.bak");
+    db.transaction(() => applyV8(db))();
     upgraded = true;
   }
   return { upgraded, backupPath };

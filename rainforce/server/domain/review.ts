@@ -92,8 +92,19 @@ export const submitRequiz = (db: any, tribunalItemId: string, questionId: string
   if (!trib) return { error: "Deviation not found.", status: 404 };
   if (trib.status === "closed") return { error: "This deviation is already closed.", status: 409 };
 
+  const question = db.prepare("SELECT id, topic_id, difficulty, question_type, choices_json, answer_index FROM questions WHERE id=?").get(questionId) as any;
+  if (!question) return { error: "Question not found.", status: 404 };
+  let serverCorrect = false;
+  if (question.question_type === "spr") {
+    const accepted = JSON.parse(question.choices_json || "[]");
+    const entered = Number(String(selectedAnswer).trim());
+    serverCorrect = String(selectedAnswer).trim() !== "" && Number.isFinite(entered) && accepted.length > 0 && Math.abs(entered - Number(accepted[0])) < 1e-8;
+  } else {
+    serverCorrect = String(selectedAnswer).trim() === String(question.answer_index);
+  }
+
   const topicId = String(trib.skill_node_id);
-  const d = day !== undefined ? day : null;
+  const difficulty = question.difficulty || "Hard";
 
   // Record the re-quiz as answer evidence (server-measured time, I-3). The
   // projection (projectAnswer) applies the exit rule to the tribunal item.
@@ -101,7 +112,7 @@ export const submitRequiz = (db: any, tribunalItemId: string, questionId: string
     kind: "answer", day, blockId: null, questionId, topicId,
     payload: {
       requiz: true, tribunalItemId, questionId, selectedAnswer,
-      correct, confidence, difficulty: "Hard", mode: "learning",
+      correct: serverCorrect, confidence, difficulty, mode: "learning",
     },
     source: "app", measuredMs,
   });
