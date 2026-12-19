@@ -5,6 +5,8 @@ import { signal } from "@preact/signals";
 import { navigate } from "../../router.ts";
 import { Card, Button, Badge, Progress, Icon, Drawer, Skeleton, EmptyState } from "../../ui/index.ts";
 import { dataSignal, minutes, dayPhase, fmtDate, refreshKey } from "../../lib/hooks.ts";
+import { apiPost } from "../../api/client.ts";
+import { toast } from "../../ui/index.ts";
 
 const drawerTask = signal<any>(null);
 
@@ -53,6 +55,18 @@ export function DayDetailPage({ n }: { n: string }) {
   const d = day.value.data;
   if (!d) return EmptyState({ title: "Day not found", body: "Days run from 1 to 19.", action: Button({ children: "Back to the plan", onClick: () => navigate("/plan") }) });
   const open = (t: any) => { drawerTask.value = t; };
+  const setTaskCompleted = async (task: any, completed: boolean) => {
+    const key = `api:/api/plan/day/${n}`;
+    day.value = { ...day.value, data: { ...d, tasks: d.tasks.map((item: any) => item.id === task.id ? { ...item, completed } : item) } };
+    try {
+      await apiPost(`/api/tasks/${encodeURIComponent(task.id)}`, { completed });
+      refreshKey("api:/api/plan");
+      refreshKey(key);
+    } catch (e: any) {
+      refreshKey(key);
+      toast(e.message || "Task completion could not be saved.", "err");
+    }
+  };
   return html`<div class="stack">
     <nav class="crumbs"><a href="/plan" onClick=${(e: any) => { e.preventDefault(); navigate("/plan"); }}>Plan</a><span class="sep">/</span><span>Day ${d.day_num}</span></nav>
     <div class="page-head">
@@ -64,19 +78,18 @@ export function DayDetailPage({ n }: { n: string }) {
     </div>
     <${Card}>
       <div class="stack" style=${"gap:8px"}>
-        ${d.tasks.map((t: any) => TaskRow({ task: t, onOpen: () => open(t) }))}
+        ${d.tasks.map((t: any) => TaskRow({ task: t, onOpen: () => open(t), onToggle: setTaskCompleted }))}
       </div>
     <//>
     ${TaskDrawer()}
   </div>`;
 }
 
-export function TaskRow({ task, onOpen }: any) {
+export function TaskRow({ task, onOpen, onToggle }: any) {
   const target = legacyHref(task.href);
-  // Read-only archive view (ULT-014): task completion is a write that belongs
-  // to Mission Control; the plan surface displays status without mutating.
   return html`<div class=${["task-row", task.completed ? "done" : ""].join(" ")}>
-    <input type="checkbox" class="task-check" checked=${task.completed} disabled aria-label=${task.completed ? "Completed" : "Open"} />
+    <input type="checkbox" class="task-check" checked=${Boolean(task.completed)} aria-label=${`${task.completed ? "Mark incomplete" : "Mark complete"}: ${task.title}`}
+      onChange=${(e: any) => onToggle?.(task, Boolean(e.currentTarget.checked))} />
     <div style=${"flex:1;min-width:0"}>
       <div class="task-title" onClick=${onOpen}>${task.title}</div>
       <div class="xs muted">${task.completed ? "completed" : task.kind} · ${minutes(task.estimate_min)}${task.optional ? " · optional" : ""}</div>

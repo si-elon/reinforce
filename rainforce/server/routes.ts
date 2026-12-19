@@ -396,7 +396,7 @@ export function buildRouter(db: any, dbPath: string) {
     const task=get(db,"SELECT * FROM tasks WHERE id=? AND active=1",id); if(!task) return err("Task not found.",404);
     run(db,"UPDATE tasks SET completed=?,completed_at=? WHERE id=?",complete?1:0,complete?now():null,id);
     if (complete && task.kind==="lesson" && task.topic_id) applyLessonCompletion(db, task.topic_id);
-    return json({ok:true,task:get(db,"SELECT * FROM tasks WHERE id=?", )});
+    return json({ok:true,task:get(db,"SELECT * FROM tasks WHERE id=?",id)});
   });
 
   // ---- topic (legacy alias) ----------------------------------------------

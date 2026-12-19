@@ -3,27 +3,28 @@
 //   - re-quiz ladder: hard/equivalent re-quiz per deviation, exit rule closes
 //   - DeviationForm: log a new deviation, cannot submit empty (poka-yoke)
 import { html } from "htm/preact";
-import { signal } from "@preact/signals";
+import { useSignal } from "@preact/signals";
 import { Button, EmptyState, Table, toast } from "../../ui/index.ts";
 import { apiGet, apiPost } from "../../api/client.ts";
 import { cachedSignal, refreshKey } from "../../lib/hooks.ts";
 import { markSaving, markSaved, markFailed } from "../../state/store.ts";
 
 export function DeviationReviewPage() {
+  const formOpen = useSignal(false);
+  const formWhat = useSignal("");
+  const formCause = useSignal("");
+  const formRule = useSignal("");
+  const formTopic = useSignal("");
+  const formQ = useSignal("");
+  const requizOpen = useSignal(null as any);
+  const requizAnswer = useSignal("");
+  const requizError = useSignal("");
   const s = cachedSignal("review-deviations", async (sg: any) => {
     sg.value = { loading: false, data: await apiGet("/api/review/deviations"), error: null };
   });
   if (s.value.loading) return html`<div class="stack"><${EmptyState} icon="spin" title="Loading deviation queue…" /></div>`;
   if (s.value.error) return html`<div class="stack"><${EmptyState} icon="alertCircle" title="Unable to load deviations" body=${s.value.error} /></div>`;
   const deviations = (s.value.data && s.value.data.deviations) || [];
-
-  const formOpen = signal(false);
-  const formWhat = signal(""); const formCause = signal(""); const formRule = signal("");
-  const formTopic = signal(""); const formQ = signal("");
-
-  const requizOpen = signal(null as any);
-  const requizAnswer = signal("");
-  const requizError = signal("");
 
   const load = () => refreshKey("review-deviations");
 
@@ -87,7 +88,7 @@ export function DeviationReviewPage() {
       <p class="small muted" style=${"max-width:720px"}>Wrong answers and guesses open a deviation here. Record cause + correction rule, then re-quiz on a hard item. Two clean solves across two rungs close it; a miss resets the streak.</p></div>
       <div class="actions">${Button({ variant: "primary", icon: "plus", onClick: () => (formOpen.value = true), children: "Log a deviation" })}</div></div>
 
-    ${formOpen ? html`<div class="card card-pad" style=${"margin-top:8px"}>
+    ${formOpen.value ? html`<div class="card card-pad" style=${"margin-top:8px"}>
       <div class="card-header"><div><span class="kicker">Log a deviation (blameless)</span><h3>What happened?</h3></div></div>
       <div class="stack" style=${"margin-top:10px;gap:10px"}>
         <div class="field"><label>What happened?</label><span class="help">Describe the outcome factually, without blame.</span><textarea class="textarea" value=${formWhat.value} onInput=${(e: any) => formWhat.value = e.target.value} rows=${2} /></div>

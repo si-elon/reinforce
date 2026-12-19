@@ -2,7 +2,7 @@
 // Settings: campaign targets, appearance, start date, about;
 // Resources: grouped curated links.
 import { html } from "htm/preact";
-import { signal } from "@preact/signals";
+import { signal, useSignal } from "@preact/signals";
 import { navigate } from "../../router.ts";
 import { Card, Button, Badge, Icon, Input, Field, Select, Switch, Dialog, Skeleton, EmptyState, Table, StatCard } from "../../ui/index.ts";
 import { apiGet, apiPost, download } from "../../api/client.ts";
@@ -228,7 +228,7 @@ export function SettingsPage() {
 }
 
 function StartDateControl() {
-  const value = signal(boot.value?.campaignStart || "2026-12-19");
+  const value = useSignal(boot.value?.campaignStart || "2026-12-19");
   const save = async () => {
     markSaving();
     const res = await fetch("/api/settings", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ startDate: value.value }) });

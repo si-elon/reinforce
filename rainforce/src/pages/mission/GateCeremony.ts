@@ -2,7 +2,7 @@
 // decision from policy bands, contingency preview + apply + re-derivation.
 // gate_runs is immutable — a re-score is a new record, never a mutation.
 import { html } from "htm/preact";
-import { signal } from "@preact/signals";
+import { useSignal } from "@preact/signals";
 import { navigate } from "../../router.ts";
 import { Badge, Button, EmptyState, StatCard, toast } from "../../ui/index.ts";
 import { apiGet, apiPost } from "../../api/client.ts";
@@ -11,6 +11,8 @@ import { cachedSignal, fmtDate, refreshKey } from "../../lib/hooks.ts";
 type GateDayProps = { day: string | number };
 
 export function GateCeremonyPage({ day }: GateDayProps) {
+  const applyOpen = useSignal(false);
+  const applyContingencyId = useSignal("");
   const d = Number(day);
   const s = cachedSignal(`gate-ceremony-${d}`, async (sg: any) => {
     sg.value = { loading: false, data: await apiGet(`/api/gates/${d}`), error: null };
@@ -19,9 +21,6 @@ export function GateCeremonyPage({ day }: GateDayProps) {
   if (s.value.error) return html`<div class="stack"><${EmptyState} icon="alertCircle" title="Gate ceremony unavailable" body=${s.value.error} /></div>`;
   const c = s.value.data || {};
   const run = c.gateRun;
-
-  const applyOpen = signal(false);
-  const applyContingencyId = signal("");
 
   const applyContingency = async () => {
     const id = String(applyContingencyId.value);

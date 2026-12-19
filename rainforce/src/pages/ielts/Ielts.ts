@@ -35,6 +35,16 @@ export function IeltsOverviewPage() {
   const s = cachedSignal("ielts-overview", async (sg: any) => { sg.value = { loading: false, data: await apiGet("/api/ielts/overview") }; });
   if (s.value.loading) return Skeleton({ lines: 6 });
   const d = s.value.data;
+  const setMissionCompleted = async (mission: any, completed: boolean) => {
+    s.value = { ...s.value, data: { ...d, missions: d.missions.map((item: any) => item.id === mission.id ? { ...item, completed } : item) } };
+    try {
+      await apiPost(`/api/tasks/${encodeURIComponent(mission.id)}`, { completed });
+      refreshKey("ielts-overview");
+    } catch (e: any) {
+      refreshKey("ielts-overview");
+      toast(e.message || "Mission completion could not be saved.", "err");
+    }
+  };
   return html`<div class="stack" style=${"gap:24px"}>
     <div class="page-head"><div><span class="kicker">IELTS Academic Workspace</span><h1 style=${"font-size:24px"}>IELTS position</h1></div>
       <div class="actions"><${Button} icon="pen" onClick=${() => navigate("/ielts/assessments")}>Assessments<//><${Button} icon="layers" onClick=${() => navigate("/ielts/progress")}>Progress<//></div></div>
@@ -50,7 +60,8 @@ export function IeltsOverviewPage() {
     <${Card}><span class="kicker">Fixed mission timeline</span><h3>IELTS missions inside the 19-day plan</h3>
       <div class="stack" style=${"margin-top:8px;gap:6px"}>
         ${d.missions.map((m: any) => html`<div class="task-row ${m.completed ? "done" : ""}">
-          <input type="checkbox" class="task-check" checked=${m.completed} disabled aria-label=${m.title} />
+          <input type="checkbox" class="task-check" checked=${Boolean(m.completed)} aria-label=${`${m.completed ? "Mark incomplete" : "Mark complete"}: ${m.title}`}
+            onChange=${(e: any) => setMissionCompleted(m, Boolean(e.currentTarget.checked))} />
           <div style=${"flex:1"}><div class="task-title" onClick=${() => navigate("/ielts/mission/" + m.id)}>${m.title}</div><div class="xs muted">Day ${m.day} · ${m.minutes} min${m.kind && m.kind !== "ielts" ? " · " + m.kind : ""}</div></div>
         </div>`)}
       </div>

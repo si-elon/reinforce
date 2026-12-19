@@ -3,6 +3,7 @@
 // worker, and binds global keyboard shortcuts.
 import { render } from "htm/preact";
 import { html } from "htm/preact";
+import { h } from "preact";
 import { signal, effect } from "@preact/signals";
 import { startRouter, register, navigate, resolve } from "./router.ts";
 import { loadBootstrap, route, booted } from "./state/store.ts";
@@ -86,7 +87,9 @@ effect(() => {
   }
   const def = (r as any).def as any;
   const params = (r as any).params as Record<string, string>;
-  page.value = { title: def.title, sub: def.sub, content: def.render(params) };
+  // Keep the route page inside Preact's component lifecycle. Calling render
+  // directly here bypasses signal subscriptions for page-local state.
+  page.value = { title: def.title, sub: def.sub, content: h(def.render, params) };
   document.title = `${def.title} · Rainforce`;
 });
 

@@ -188,6 +188,12 @@ try {
   const day1Task=day1.tasks[0];
   const toggled=await req(`/api/tasks/${day1Task.id}`,'POST',{completed:true});
   assert.equal(toggled.status,200);
+  assert.equal(toggled.data.task.completed,1,'task completion is returned after persisting');
+  const taskUnchecked=await req(`/api/tasks/${day1Task.id}`,'POST',{completed:false});
+  assert.equal(taskUnchecked.status,200);
+  assert.equal(taskUnchecked.data.task.completed,0,'task can be unchecked and persisted');
+  assert.equal((await req('/api/plan/day/1')).data.tasks.find((t:any)=>t.id===day1Task.id).completed,false,'unchecked state survives a fresh read');
+  await req(`/api/tasks/${day1Task.id}`,'POST',{completed:true});
   assert.ok(!('stats' in toggled.data),'task responses no longer embed the stats blob');
   const mathQ=(await req('/api/questions?subject=Math&limit=120')).data.questions;
   const rwQ=(await req('/api/questions?subject=Reading%20%26%20Writing&limit=120')).data.questions;

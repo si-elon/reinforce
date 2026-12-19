@@ -4,6 +4,9 @@ import { boot } from "../state/store.ts";
 import { navigate } from "../router.ts";
 import { Card, StatCard, Button, Badge, Progress, Icon, EmptyState, Skeleton } from "../ui/index.ts";
 import { dataSignal, minutes, dayPhase, fmtDate } from "../lib/hooks.ts";
+import { apiPost } from "../api/client.ts";
+import { toast } from "../ui/index.ts";
+import { loadBootstrap } from "../state/store.ts";
 
 export function OverviewPage() {
   const trend = dataSignal("/api/analytics/trend");
@@ -17,6 +20,22 @@ export function OverviewPage() {
   const series = trend.value.data?.series || [];
   const last7 = series.slice(-7);
   const streakDays = (window as any).__streak ?? null;
+
+  const setTaskCompleted = async (task: any, completed: boolean) => {
+    const current = boot.value;
+    boot.value = {
+      ...current,
+      today: { ...current.today, tasks: current.today.tasks.map((item: any) => item.id === task.id ? { ...item, completed } : item) },
+      counters: { ...current.counters, today: { ...current.counters.today, completed: current.counters.today.completed + (completed ? 1 : -1) } },
+    };
+    try {
+      await apiPost(`/api/tasks/${encodeURIComponent(task.id)}`, { completed });
+      await loadBootstrap();
+    } catch (e: any) {
+      await loadBootstrap();
+      toast(e.message || "Task completion could not be saved.", "err");
+    }
+  };
 
   return html`<div class="stack" style=${"gap:24px"}>
     <div class="page-head">
@@ -38,12 +57,13 @@ export function OverviewPage() {
         <div class="card-body stack">
           <div class="spread"><span class="muted small">${done}/${total} tasks complete</span><span class="muted small">${minutes(today.tasks?.reduce?.((n: number, t: any) => n + t.estimate_min, 0) || 0)} planned</span></div>
           <${Progress} value=${done} max=${Math.max(1, total)} variant=${done >= total ? "success" : ""} />
-          ${nextTask ? html`<button class="task-row" style=${"cursor:pointer;width:100%"} onClick=${() => openTask(nextTask)}>
-            <input type="checkbox" class="task-check" aria-label="Complete task" onClick=${(e: any) => { e.preventDefault(); }} />
-            <div style=${"flex:1;text-align:left"}><div class="task-title">${nextTask.title}</div>
+          ${nextTask ? html`<div class="task-row">
+            <input type="checkbox" class="task-check" checked=${Boolean(nextTask.completed)} aria-label=${`Complete ${nextTask.title}`}
+              onChange=${(e: any) => setTaskCompleted(nextTask, Boolean(e.currentTarget.checked))} />
+            <div style=${"flex:1;text-align:left"}><button class="task-title" style=${"border:0;background:none;padding:0;color:inherit;text-align:left;font:inherit"} onClick=${() => openTask(nextTask)}>${nextTask.title}</button>
               <div class="xs muted">${nextTask.kind} · ${minutes(nextTask.estimate_min)} ${nextTask.topic_id ? "· lesson" : ""}</div></div>
-            ${Icon({ name: "chevronRight", size: 16 })}
-          </button>` : html`<${EmptyState} icon="check" title="Day complete" body="All of today's tasks are done. Rest is part of the plan." />`}
+            <button class="icon-btn" aria-label="Open task details" onClick=${() => openTask(nextTask)}>${Icon({ name: "chevronRight", size: 16 })}</button>
+          </div>` : html`<${EmptyState} icon="check" title="Day complete" body="All of today's tasks are done. Rest is part of the plan." />`}
           ${b.resume?.openSessions?.length ? html`<button class="banner info" onClick=${() => navigate("/practice/session/" + b.resume.openSessions[0].id)} style=${"cursor:pointer"}>${Icon({ name: "play", size: 16 })} Resume ${b.resume.openSessions[0].mode} session from earlier</button>` : null}
         </div>
       <//>

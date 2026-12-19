@@ -2,7 +2,7 @@
 // Routes the learner to exactly one next block: MissionCard (one-card flow),
 // day progress, mark strip, due glance, andon button, recovery banner.
 import { html } from "htm/preact";
-import { signal } from "@preact/signals";
+import { useSignal } from "@preact/signals";
 import { navigate } from "../../router.ts";
 import { Card, Button, Badge, Progress, Icon, EmptyState, toast } from "../../ui/index.ts";
 import { AndonButton, RecoveryBanner } from "../../ui/index.ts";
@@ -11,10 +11,10 @@ import { apiPost } from "../../api/client.ts";
 import { MissionCard } from "./MissionCard.ts";
 
 export function MissionControlPage() {
+  const andonActive = useSignal(false);
+  const deferOpen = useSignal(false);
+  const deferReason = useSignal("");
   const mission = dataSignal("/api/mission");
-  const andonActive = signal(false);
-  const deferOpen = signal(false);
-  const deferReason = signal("");
 
   const m = mission.value;
   if (m.loading) return html`<div class="stack"><${EmptyState} icon="spin" title="Loading Mission Control…" /></div>`;
