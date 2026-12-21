@@ -10,6 +10,7 @@ import { toast } from "../../ui/index.ts";
 import { boot, setTheme, loadBootstrap, markSaving, markSaved, markFailed } from "../../state/store.ts";
 import { APP_VERSION } from "../../shared/version.ts";
 import { fmtDate, cachedSignal, refreshKey } from "../../lib/hooks.ts";
+import { CAMPAIGN } from "../../../data/plan.ts";
 
 const preview = signal<any>(null);
 const busy = signal(false);
@@ -162,14 +163,14 @@ function BaselineCard() {
   const sourceLabel = (idv: string) => ((d.sources || []).find((x: any) => x.id === idv)?.label as string) || idv;
   const postureVariant = d.posture?.label === "realistic" ? "success" : d.posture?.label === "aggressive" ? "warning" : "danger";
   return html`<${Card}><span class="kicker">Baseline · NL8</span><h3>Day-1 diagnostic</h3>
-    <p class="small muted">The honest starting point: quotas and trajectory calibrate from it. Record the full-length diagnostic (or the timed simulation fallback, labeled non-adaptive). The date is what you report taking the test — not independently verified.</p>
+    <p class="small muted">A source-labeled starting point for progress context. It does not change the fixed daily work. Record a full-length diagnostic (or the timed simulation fallback, labeled non-adaptive); the test date is self-reported.</p>
     ${b ? html`<div class="row" style=${"gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center"}>
       <${Badge} variant="accent">${b.total} · ${b.rw}R + ${b.math}M<//>
       <span class="small muted">${sourceLabel(b.source)} · ${b.at || "date unknown"}</span>
       ${d.posture ? html`<${Badge} variant=${postureVariant}>posture: ${d.posture.label}<//>` : null}
     </div>
     ${d.posture ? html`<div class="xs muted" style=${"margin-top:6px"}>Gap ${d.posture.gap} points over ${d.posture.daysLeft} day${d.posture.daysLeft === 1 ? "" : "s"} ≈ ${d.posture.gapPerDay}/day.${d.posture.note ? " " + d.posture.note : ""}</div>` : null}`
-    : html`<div class="banner info" style=${"margin-top:8px"}>${Icon({ name: "info", size: 16 })} No baseline yet — the Day-1 gate stays locked until one is recorded.</div>`}
+    : html`<div class="banner info" style=${"margin-top:8px"}>${Icon({ name: "info", size: 16 })} No baseline yet — the scheduled sequence is available; baseline evidence is optional.</div>`}
     <div class="grid-3" style=${"margin-top:10px"}>
       <${Field} label="Total (400–1600)"><${Input} type="number" value=${form.value?.total} onInput=${(e: any) => (form.value = { ...form.value, total: e.target.value })} aria-label="Baseline total" /><//>
       <${Field} label="R&W (200–800)" error=${sumValid ? undefined : "Section scores must add up to the total."}><${Input} type="number" value=${form.value?.rw} onInput=${(e: any) => (form.value = { ...form.value, rw: e.target.value })} aria-label="Baseline R&W" /><//>
@@ -181,39 +182,22 @@ function BaselineCard() {
   <//>`;
 }
 
-const settingsForm = signal<any>(null);
 export function SettingsPage() {
-  if (settingsForm.value === null || settingsForm.value._b !== boot.value) settingsForm.value = { ...boot.value?.settings, _b: boot.value };
-  const form = settingsForm;
-  const save = async () => {
-    markSaving();
-    // ULT-021: the stray dead POST to /api/settings (a 404 swallowed by the
-    // catch) is removed — one PATCH, no phantom request in the network log.
-    const res = await fetch("/api/settings", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({
-      deadline: form.value.deadline, examDate: form.value.deadline, dailyTargetHours: Number(form.value.daily_target_hours),
-      targetTotal: Number(form.value.target_total), targetRW: Number(form.value.target_rw), targetMath: Number(form.value.target_math),
-    }) });
-    if (res.ok) { markSaved(); toast("Settings saved"); await loadBootstrap(); } else { markFailed(); const e = await res.json(); toast(e.error || "Invalid settings", "err"); }
-  };
   const b = boot.value;
-  const sumValid = Number(form.value?.target_rw || 0) + Number(form.value?.target_math || 0) === Number(form.value?.target_total || 0);
   return html`<div class="stack" style=${"gap:24px"}>
     <div class="page-head"><div><span class="kicker">System</span><h1 style=${"font-size:24px"}>Settings</h1></div></div>
-    <${Card}><span class="kicker">Campaign targets</span><h3>SAT totals (200–800 per section)</h3>
+    <${Card}><span class="kicker">Fixed campaign</span><h3>The 19-day schedule and targets are locked</h3>
       <div class="grid-3" style=${"margin-top:10px"}>
-        <${Field} label="Deadline"><${Input} type="date" value=${form.value?.deadline} onInput=${(e: any) => (form.value = { ...form.value, deadline: e.target.value })} /><//>
-        <${Field} label="Daily target hours (1–16)"><${Input} type="number" min="1" max="16" step="0.5" value=${form.value?.daily_target_hours} onInput=${(e: any) => (form.value = { ...form.value, daily_target_hours: e.target.value })} /><//>
-        <${Field} label="Total target (400–1600)"><${Input} type="number" value=${form.value?.target_total} onInput=${(e: any) => (form.value = { ...form.value, target_total: e.target.value })} /><//>
-        <${Field} label="R&W target (200–800)" error=${sumValid ? undefined : "Section targets must add up to the total."}><${Input} type="number" value=${form.value?.target_rw} onInput=${(e: any) => (form.value = { ...form.value, target_rw: e.target.value })} /><//>
-        <${Field} label="Math target (200–800)"><${Input} type="number" value=${form.value?.target_math} onInput=${(e: any) => (form.value = { ...form.value, target_math: e.target.value })} /><//>
+        <div><span class="xs muted">Dates</span><div class="small">${CAMPAIGN.startDate} – ${CAMPAIGN.deadline}</div></div>
+        <div><span class="xs muted">Daily capacity</span><div class="small">${CAMPAIGN.dailyTargetHours} hours · ${CAMPAIGN.dailyTargetHours * 60} minutes</div></div>
+        <div><span class="xs muted">SAT target</span><div class="small">${CAMPAIGN.targetTotal} total · ${CAMPAIGN.targetReadingWriting} R&W + ${CAMPAIGN.targetMath} Math</div></div>
+        <div><span class="xs muted">Score range</span><div class="small">${CAMPAIGN.acceptableTotal} acceptable · ${CAMPAIGN.stretchTotal} stretch</div></div>
+        <div><span class="xs muted">SAT checkpoints</span><div class="small">Day 8 and Day 15</div></div>
+        <div><span class="xs muted">IELTS full mock</span><div class="small">Day 12 · external practice</div></div>
       </div>
-      <${Button} variant="primary" icon="check" disabled=${!sumValid} onClick=${save}>Save targets<//>
+      <p class="xs muted" style=${"margin-top:12px"}>Missed work is marked on its scheduled day; it never shifts or blocks the next day.</p>
     <//>
     <${BaselineCard} />
-    <${Card}><span class="kicker">Campaign calendar</span><h3>Start date</h3>
-      <p class="small muted">Day 1 of the 19-day arc. Changing it shifts the current-day mapping; study records are untouched.</p>
-      <${StartDateControl} />
-    <//>
     <${Card}><span class="kicker">Appearance</span><h3>Theme</h3>
       <div class="row" style=${"margin-top:10px"}>${(["system", "light", "dark"] as const).map((mode) => Button({ variant: b?.settings?.theme === mode ? "primary" : "ghost", children: mode, onClick: () => setTheme(mode) }))}</div>
     <//>
@@ -224,18 +208,5 @@ export function SettingsPage() {
         <div>Honest boundaries: original SAT-style items (not College Board); IELTS bands are manually assessed.</div>
       </div>
     <//>
-  </div>`;
-}
-
-function StartDateControl() {
-  const value = useSignal(boot.value?.campaignStart || "2026-12-19");
-  const save = async () => {
-    markSaving();
-    const res = await fetch("/api/settings", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ startDate: value.value }) });
-    if (res.ok) { markSaved(); toast("Campaign start updated"); await loadBootstrap(); } else { markFailed(); toast("Invalid date", "err"); }
-  };
-  return html`<div class="row" style=${"margin-top:10px"}>
-    <${Input} type="date" value=${value.value} onInput=${(e: any) => (value.value = e.target.value)} aria-label="Campaign start date" />
-    <${Button} icon="check" onClick=${save}>Update<//>
   </div>`;
 }

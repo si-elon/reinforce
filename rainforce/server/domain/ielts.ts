@@ -15,6 +15,19 @@ const IELTS_TYPES = ["listening","academic-reading","writing-task-1","writing-ta
 const IELTS_COMPONENTS = ["listening","academic-reading","writing-task-1","writing-task-2","speaking","writing","overall"] as const;
 const validBand = (value:any) => value===null || value===undefined || (typeof value==="number" && Number.isFinite(value) && value>=0 && value<=9 && Number.isInteger(value*2));
 const cleanOptionalText = (value:any,max:number) => value===undefined||value===null||value===""?null:String(value).trim().slice(0,max);
+const missionResources = (mission:any) => {
+  const actionIds = new Set<string>(mission.actionIds || []);
+  const skills = new Set<string>((IELTS_ACTIONS as any[])
+    .filter((action) => actionIds.has(action.id))
+    .map((action) => action.pillarId));
+  if (mission.kind === "ielts-mock") {
+    for (const skill of ["listening","academic-reading","writing-task-1","writing-task-2","speaking"]) skills.add(skill);
+  }
+  if (skills.size === 0) {
+    return IELTS_RESOURCES.filter((resource:any) => ["ielts-official-samples","idp-bangladesh-practice"].includes(resource.id));
+  }
+  return IELTS_RESOURCES.filter((resource:any) => resource.skills.some((skill:string) => skills.has(skill)));
+};
 
 export const validatePayload = (body:any) => {
   if (!body || typeof body!=="object" || Array.isArray(body)) return "Assessment payload must be an object.";
@@ -131,7 +144,7 @@ export const ieltsOverview = (db:any) => {
   });
   const missions = (IELTS_MISSIONS as any[]).map((m) => {
     const task = get(db,"SELECT completed,completed_at FROM tasks WHERE id=?",m.id) as any;
-    return { ...m, completed: Boolean(task?.completed), completedAt: task?.completed_at || null };
+    return { ...m, resources: missionResources(m), completed: Boolean(task?.completed), completedAt: task?.completed_at || null };
   });
   return {
     boundary: "Rainforce records manually assessed IELTS bands (0–9, half-band steps). It never auto-scores essays or speech, and contains no Cambridge/IDP test content.",
@@ -149,7 +162,7 @@ export const ieltsMission = (db:any, id: string) => {
   if (!mission) return null;
   const actions = (IELTS_ACTIONS as any[]).filter((a) => (mission.actionIds || []).includes(a.id));
   const task = get(db,"SELECT completed,completed_at FROM tasks WHERE id=?",mission.id) as any;
-  return { ...mission, actions, completed: Boolean(task?.completed), completedAt: task?.completed_at || null };
+  return { ...mission, actions, resources: missionResources(mission), completed: Boolean(task?.completed), completedAt: task?.completed_at || null };
 };
 
 export const ieltsProgress = (db:any) => {

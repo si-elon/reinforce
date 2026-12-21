@@ -56,17 +56,17 @@ export function LedgerPage() {
       <//>
     </div>
 
-    <${Card}><span class="kicker">Risk-off board</span><h3>${risk.anyFired ? "A trigger has fired — recovery responses are listed" : "No triggers fired"}</h3>
+    <${Card}><span class="kicker">Progress signals</span><h3>${risk.anyFired ? "A progress signal is present" : "No progress signals"}</h3>
       <div class="stack" style=${"margin-top:8px;gap:8px"}>
         ${(risk.triggers || []).map((t: any) => html`<div class="task-row" key=${t.id}>
           <div style=${"flex:1"}>
             <div class="task-title">${t.label} ${t.fired ? Badge({ variant: "warning", children: "fired" }) : Badge({ children: "ok" })}</div>
             <div class="xs muted">${t.detail}</div>
-            <div class="xs muted">threshold: ${t.threshold} · response: ${t.response}${t.loadCurve ? " (" + t.loadCurve + ")" : ""} · n=${t.n}</div>
+            <div class="xs muted">threshold: ${t.threshold} · n=${t.n}</div>
           </div>
         </div>`)}
       </div>
-      ${risk.anyFired ? html`<p class="small" style=${"margin-top:8px"}>A fired trigger is a decision point, not a failure: the recovery response (andon, reduced load, or extended session) is the plan working.</p>` : null}
+      <p class="small muted" style=${"margin-top:8px"}>These signals are for reflection only. They never change the fixed campaign schedule or move missed work.</p>
     <//>
 
     <${Card}><span class="kicker">Queue health</span><h3>Due work (with n)</h3>

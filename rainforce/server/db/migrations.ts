@@ -277,9 +277,9 @@ function backfillM0Evidence(db: any) {
     if (c && Number(c.baseline_total) > 0) {
       const id = "ev_m0_baseline";
       if (!db.prepare("SELECT 1 FROM evidence WHERE id=?").get(id)) {
-        // The baseline is the day-1 calibration gate (nextAction's baseline_diagnostic);
-        // gate_runs.day is NOT NULL, so the structural gate day is 1 and the real
-        // capture date is preserved in the payload + created_at.
+        // Keep imported baseline context in the evidence stream. gate_runs.day
+        // is NOT NULL, so structural day 1 is used while the reported date is
+        // preserved in the payload + created_at.
         const payload = { gateKind: "baseline", source: c.baseline_source || "bluebook", total: Number(c.baseline_total), rw: Number(c.baseline_rw), math: Number(c.baseline_math), testDate: c.baseline_at || null };
         const row = { id, kind: "gate_score", day: 1, block_id: null, question_id: null, topic_id: null, skill_refs_json: "[]", payload_json: JSON.stringify(payload), source: "import", recorded_at: c.baseline_at || fallbackTs, seq: nextEvidenceSeq(db) };
         insertEvidenceRow(db, row);

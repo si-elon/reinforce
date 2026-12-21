@@ -1,10 +1,7 @@
 // Block lifecycle + day snapshots (ULT-011 / ULT-012).
 //
-// Morning derivation builds a day-stable snapshot of admitted blocks
-// (capacity-bound by admission control) and writes it to day_plan_snapshots.
-// Re-derivation happens only through the logged /api/plan/rederive
-// interrupt endpoint — a plain reload never changes the day's queue
-// (invariant I-4, failure F16).
+// A day-stable snapshot of the fixed task list is written to day_plan_snapshots.
+// Reloads and evidence such as missed reviews or checkpoints never change it.
 //
 // Block start/answer/close write through the single evidence path
 // (server/domain/evidence.ts); the seven v5 projections, including block_runs,
@@ -15,7 +12,7 @@ import { currentDay, campaignStart } from "./plan.ts";
 import { readBaselineRow } from "./campaign.ts";
 import { recordEvidence, EVIDENCE_SOURCES } from "./evidence.ts";
 import { applyEvidenceProjection } from "./projections.ts";
-import { decide, DecideState, Block, admitBlocks, recoveryState } from "./scheduler.ts";
+import { decide, DecideState, Block, admitBlocks } from "./scheduler.ts";
 
 // Default capacity (8h) and the load-curve minute budgets (policy-core v1).
 const DEFAULT_CAPACITY_MINUTES = 480;
@@ -66,12 +63,11 @@ const loadPolicy = (db: any): { gateDays: number[]; loadCurve: "A8" | "B6" | "C5
 
 // Today's tasks, converted to candidate blocks (not yet capacity-bound).
 const taskCandidates = (db: any, day: number): Block[] => {
-  const tasks = all(db, `SELECT id, kind, title, description, topic_id, href, estimate_min, planned_min, planned_items,
+  const tasks = all(db, `SELECT id, kind, title, description, topic_id, href, estimate_min, planned_min, planned_items, completed,
     block_kind, quota_json, success_criteria, why, priority, optional
     FROM tasks WHERE day_num=? AND active=1 ORDER BY sort_order`, day) as any[];
   const blocks: Block[] = [];
   for (const t of tasks) {
-    if (t.completed === 1) continue; // completed work is not re-admitted
     const kind = (t.kind === "mock" ? "mock"
       : t.kind === "lesson" ? "task"
       : t.kind === "practice" ? "practice"
@@ -92,55 +88,28 @@ const taskCandidates = (db: any, day: number): Block[] => {
       why: String(t.why || t.description || ""), durationMin: Number(t.estimate_min || t.planned_min || 25),
       plannedItems, plannedMinutes: t.planned_min != null ? Number(t.planned_min) : undefined,
       successCriteria, route: String(t.href || "/plan"), inputs: { taskId: String(t.id), day },
-      blocked: false, protected: t.kind === "lesson", // anchor lessons are protected core
+      blocked: false,
     });
   }
   return blocks;
 };
 
-// Build the candidate blocks for a day: gates, corrections, reviews, then volume.
-const buildCandidates = (db: any, day: number, ctx: {
-  baselineMissing: boolean; gateDue: boolean; openTribunal: number; dueTopics: number; vocabDue: number;
-}): Block[] => {
-  const c: Block[] = [];
-  if (ctx.baselineMissing && day === 1) {
-    c.push({
-      id: `gate-day-${day}`, kind: "gate", title: "Run Day 1 baseline diagnostic",
-      why: "Baseline is missing; quotas and trajectory cannot be honest without it.",
-      durationMin: 134, quota: { items: 98 },
-      successCriteria: ["Complete timed full diagnostic", "Record total/RW/Math and source", "Log misses into error loop"],
-      route: "/analytics/mocks", inputs: { day }, blocked: true, protected: true,
-    });
-  } else if (ctx.gateDue) {
-    c.push({
-      id: `gate-day-${day}`, kind: "gate", title: `Run Day ${day} checkpoint gate`,
-      why: "Protected checkpoint is due; scheduler blocks normal progression until recorded.",
-      durationMin: 134, quota: { items: 98 },
-      successCriteria: ["Complete timed checkpoint", "Record score and source", "Log misses into error loop"],
-      route: "/analytics/mocks", inputs: { day }, blocked: true, protected: true,
-    });
-  }
-  if (ctx.openTribunal > 0) {
-    c.push({
-      id: `tribunal-day-${day}`, kind: "deviation_review", title: "Clear deviation queue",
-      why: `${ctx.openTribunal} open deviation(s) need cause, correction rule, and re-quiz before new volume.`,
-      durationMin: 30, quota: { items: Math.min(10, ctx.openTribunal) },
-      successCriteria: ["Record cause + correction rule", "Re-quiz missed items", "Close only after the exit rule"],
-      route: "/revision/mistakes", inputs: { openTribunal: ctx.openTribunal }, blocked: false, protected: true,
-    });
-  }
-  if (ctx.dueTopics + ctx.vocabDue > 0) {
-    c.push({
-      id: `review-day-${day}`, kind: "review", title: "Clear due reviews (SRS)",
-      why: `${ctx.dueTopics} topic review(s) and ${ctx.vocabDue} vocab item(s) are due.`,
-      durationMin: 30, quota: { items: ctx.dueTopics + ctx.vocabDue },
-      successCriteria: ["Complete due reviews first", "Log misses as error events"],
-      route: ctx.vocabDue > 0 ? "/revision/vocabulary?due=true" : "/revision",
-      inputs: { dueTopics: ctx.dueTopics, vocabDue: ctx.vocabDue }, blocked: false, protected: true,
-    });
-  }
-  c.push(...taskCandidates(db, day));
-  return c;
+// Only the versioned task rows participate in the immutable daily sequence.
+const buildCandidates = (db: any, day: number): Block[] => taskCandidates(db, day);
+
+const fixedSnapshot = (db: any, day: number, snapshot: DaySnapshot | null, active: string | null): DaySnapshot | null => {
+  if (!snapshot) return null;
+  const taskBlocks = taskCandidates(db, day);
+  const taskIds = new Set(taskBlocks.map((block) => block.id));
+  const activeLegacyBlock = active && !taskIds.has(active)
+    ? snapshot.blocks.find((block) => block.id === active) || null
+    : null;
+  return {
+    ...snapshot,
+    blocks: activeLegacyBlock ? [...taskBlocks, activeLegacyBlock] : taskBlocks,
+    admitted: activeLegacyBlock ? [...taskIds, activeLegacyBlock.id] : [...taskIds],
+    deferred: [],
+  };
 };
 
 // Compose the live decision state for a day from the database + snapshot.
@@ -163,39 +132,19 @@ export const composeState = (db: any, day: number, clock: { now: string }, snaps
   const dueTopics = Number(get(db, "SELECT COUNT(*) AS n FROM revision_queue WHERE next_due<=?", clock.now)?.n || 0);
   const vocabDue = Number(get(db, "SELECT COUNT(*) AS n FROM vocabulary WHERE next_review IS NOT NULL AND next_review<=?", clock.now)?.n || 0);
 
-  const admitted: Block[] = (snapshot ? snapshot.blocks : []).filter((b) => snapshot?.admitted.includes(b.id));
-  const closed = closedBlockIds(db, day);
   const active = activeBlockId(db, day);
-
-  // Recovery mode derived from evidence: an andon today with no re-derive after it.
-  let recovery: { active: boolean; reason?: string } | null = null;
-  if (hasTable(db, "evidence")) {
-    const andon = all(db, `SELECT payload_json, recorded_at FROM evidence WHERE kind='andon' AND day=? ORDER BY seq DESC LIMIT 1`, day) as any[];
-    if (andon.length) {
-      const at = String(andon[0].recorded_at);
-      const rederiveAfter = all(db, `SELECT 1 FROM evidence WHERE kind='rederive' AND day=? AND recorded_at>? LIMIT 1`, day, at).length > 0;
-      if (!rederiveAfter) {
-        let reason = "Learner stopped the line.";
-        try { reason = JSON.parse(String(andon[0].payload_json)).reason || reason; } catch { /* keep default */ }
-        recovery = { active: true, reason };
-      }
-    }
-  }
-
-  const effectiveCapacity = recovery ? LOAD_CURVE_MINUTES[recoveryLoadCurveFromRecovery(recovery)] : capacityMinutes;
-  const effectiveCurve = recovery ? recoveryLoadCurveFromRecovery(recovery) : loadCurve;
+  const safeSnapshot = fixedSnapshot(db, day, snapshot, active);
+  const admitted: Block[] = (safeSnapshot ? safeSnapshot.blocks : []).filter((b) => safeSnapshot?.admitted.includes(b.id));
+  const taskIds = new Set((all(db, "SELECT id FROM tasks WHERE day_num=? AND active=1", day) as any[]).map((row) => String(row.id)));
+  const closed = [...new Set([
+    ...closedBlockIds(db, day).filter((id) => taskIds.has(id)),
+    ...(all(db, "SELECT id FROM tasks WHERE day_num=? AND active=1 AND completed=1", day) as any[]).map((row) => String(row.id)),
+  ])];
 
   return {
     day, now: clock.now, baseline, gateDays, gateRuns: gateRunObjs, openTribunal, dueTopics, vocabDue,
-    admitted, closed, active, capacityMinutes: effectiveCapacity, loadCurve: effectiveCurve, recovery,
+    admitted, closed, active, capacityMinutes, loadCurve,
   };
-};
-
-const recoveryLoadCurveFromRecovery = (r: { active: boolean; reason?: string }): "A8" | "B6" | "C5" => {
-  const reason = (r.reason || "").toLowerCase();
-  if (reason.includes("sleep") || reason.includes("capacity")) return "C5";
-  if (reason.includes("missed")) return "B6";
-  return "B6";
 };
 
 const activeBlockId = (db: any, day: number): string | null => {
@@ -214,21 +163,10 @@ const blk = (id: string): string => id.startsWith("blk_") ? id : `blk_${id}`;
 
 // ---- morning derivation -----------------------------------------------------
 
-// Derive the day's plan once and snapshot it. The snapshot is day-stable:
-// reloading mid-day shows the same queue; only a logged re-derivation changes it.
+// Derive the fixed task list once and snapshot it. Reloading never changes it.
 export function deriveDayPlan(db: any, day: number, clock: { now: string }, trigger = "morning"): DaySnapshot {
-  const { gateDays, loadCurve, capacityMinutes } = loadPolicy(db);
-  const baseline = readBaselineRow(db);
-  const gateRuns = all(db, `SELECT day, gate_kind AS gateKind, total_score AS total FROM gate_runs ORDER BY created_at DESC`) as any[];
-  const scored = new Set<number>();
-  for (const g of gateRuns) if (g.total != null) scored.add(Number(g.day));
-  const gateDue = gateDays.includes(day) && !scored.has(day);
-  const openTribunal = hasTable(db, "tribunal_items")
-    ? Number(get(db, "SELECT COUNT(*) AS n FROM tribunal_items WHERE status='open'")?.n || 0) : 0;
-  const dueTopics = Number(get(db, "SELECT COUNT(*) AS n FROM revision_queue WHERE next_due<=?", clock.now)?.n || 0);
-  const vocabDue = Number(get(db, "SELECT COUNT(*) AS n FROM vocabulary WHERE next_review IS NOT NULL AND next_review<=?", clock.now)?.n || 0);
-
-  const candidates = buildCandidates(db, day, { baselineMissing: baseline === null, gateDue, openTribunal, dueTopics, vocabDue });
+  const { loadCurve, capacityMinutes } = loadPolicy(db);
+  const candidates = buildCandidates(db, day);
   const { admitted, deferred } = admitBlocks({ candidates, capacityMinutes, loadCurve });
 
   // Supersede any earlier snapshot for this day, then write the new one.
@@ -255,22 +193,6 @@ export const getSnapshot = (db: any, day: number): DaySnapshot | null => {
     blocks, admitted, deferred, superseded: Number(row.superseded) };
 };
 
-// ---- logged re-derivation (interrupt) ---------------------------------------
-
-export function rederiveDayPlan(db: any, day: number | undefined, trigger: string, reason: string, clock: { now: string }, force = false): { snapshot: DaySnapshot; evidence: any } | { error: string; status: 409 } {
-  const d = day ?? currentDay(db);
-  if (!force) {
-    const active = activeBlockId(db, d);
-    if (active) return { error: `A block is active (${active}); re-derivation mid-day requires force+reason.`, status: 409 };
-  }
-  // Log the interrupt as evidence before re-deriving (the re-derive is the
-  // only sanctioned mid-day plan change).
-  const ev = recordEvidence(db, { kind: "rederive", day: d, payload: { trigger, reason }, source: "app" });
-  if ((ev as any).error) return { error: (ev as any).error, status: 400 };
-  const snapshot = deriveDayPlan(db, d, clock, trigger);
-  return { snapshot, evidence: ev };
-};
-
 // ---- block lifecycle --------------------------------------------------------
 
 export type StartBlockResult = { ok: true; block: { id: string; day: number; status: string; startedAt: string } } | { error: string; status: 409 | 404 };
@@ -281,7 +203,13 @@ export function startBlock(db: any, blockId: string, clockNow: string): StartBlo
   const active = activeBlockId(db, day);
   if (active) return { error: `Block ${active} is already active; close it before starting another.`, status: 409 };
 
-  // The block must exist as an admitted candidate (or a gate/deviation/review block).
+  const snapshot = getSnapshot(db, day) ?? deriveDayPlan(db, day, { now: clockNow });
+  const state = composeState(db, day, { now: clockNow }, snapshot);
+  const next = decide(state, { now: clockNow });
+  if (next.kind === "complete" || next.blockId !== blockId) {
+    return { error: "Only the next scheduled block can be started.", status: 409 };
+  }
+
   const block = knownBlock(db, day, blockId);
   if (!block) return { error: `Unknown block ${blockId}.`, status: 404 };
 
@@ -338,6 +266,9 @@ export function closeBlock(db: any, blockId: string, body: any, clockNow: string
 
   const ev = recordEvidence(db, { kind: "block_closed", day, blockId, payload, source: "app" });
   if ((ev as any).error) return { error: (ev as any).error, status: 400 };
+  if (status === "completed") {
+    run(db, "UPDATE tasks SET completed=1,completed_at=? WHERE id=? AND day_num=? AND active=1", clockNow, blockId, day);
+  }
   return { ok: true, block: { id: blockId, day, status, actualMin: payload.actualMin, successCriteria } };
 };
 
@@ -352,14 +283,9 @@ export function abortBlock(db: any, blockId: string, reason: string, clockNow: s
   return { ok: true, block: { id: blockId, day, status: "aborted" } };
 };
 
-// Known block lookup for today: gate/deviation/review blocks or an admitted task.
+// A startable block must be one of today's versioned campaign tasks.
 const knownBlock = (db: any, day: number, blockId: string): Block | null => {
-  const snapshot = getSnapshot(db, day);
-  if (snapshot) {
-    const found = snapshot.blocks.find((b) => b.id === blockId);
-    if (found) return found;
-  }
-  return null;
+  return taskCandidates(db, day).find((block) => block.id === blockId) || null;
 };
 
 // ---- mission action (the /api/mission projection) ---------------------------
@@ -375,7 +301,8 @@ export type MissionResult = {
 
 export function missionAction(db: any, day: number | undefined, clock: { now: string }): MissionResult {
   const d = day ?? currentDay(db);
-  const snapshot = getSnapshot(db, d) ?? deriveDayPlan(db, d, clock);
+  const storedSnapshot = getSnapshot(db, d) ?? deriveDayPlan(db, d, clock);
+  const snapshot = fixedSnapshot(db, d, storedSnapshot, activeBlockId(db, d)) || storedSnapshot;
   const state = composeState(db, d, clock, snapshot);
   const nextAction = decide(state, clock);
 
@@ -387,7 +314,7 @@ export function missionAction(db: any, day: number | undefined, clock: { now: st
     activeBlockId: activeBlockId(db, d),
     dayProgress: { admitted: state.admitted.length, closed, deferred: snapshot.deferred.length, minutesSpent, capacityMinutes: state.capacityMinutes },
     snapshot,
-    inRecovery: Boolean(state.recovery?.active),
+    inRecovery: false,
   };
 };
 

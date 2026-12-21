@@ -2,6 +2,7 @@
 // reset gated exactly as in 1.2.2. Replace semantics are documented and the
 // client shows a preview summary before confirming.
 import { now } from "../http/respond.ts";
+import { CAMPAIGN } from "../../data/plan.ts";
 
 const V3_TABLES = [
   "settings","app_state","tasks","attempts","mastery","vocabulary","vocabulary_reviews","revision_queue","mock_tests",
@@ -118,8 +119,8 @@ export const importBackup = (db: any, body: any) => {
       }
       if(body.tables.campaign?.[0]?.start_date) {
         const c=body.tables.campaign[0];
-        run(db,"UPDATE campaign SET start_date=?,exam_date=?,baseline_total=?,baseline_rw=?,baseline_math=?,baseline_source=?,baseline_at=?,capacity_scenario=?,daily_minutes_target=?,updated_at=? WHERE id=1",
-          c.start_date,c.exam_date||"2027-01-06",c.baseline_total??null,c.baseline_rw??null,c.baseline_math??null,c.baseline_source??null,c.baseline_at??null,c.capacity_scenario||"A8",c.daily_minutes_target??480,now());
+        run(db,"UPDATE campaign SET start_date=?,exam_date=?,baseline_total=?,baseline_rw=?,baseline_math=?,baseline_source=?,baseline_at=?,capacity_scenario='A8',daily_minutes_target=?,updated_at=? WHERE id=1",
+          CAMPAIGN.startDate,CAMPAIGN.deadline,c.baseline_total??null,c.baseline_rw??null,c.baseline_math??null,c.baseline_source??null,c.baseline_at??null,CAMPAIGN.dailyTargetHours*60,now());
       }
       for(const table of ["evidence","day_plan_snapshots"]) {
         for(const row of body.tables[table]||[]) {
@@ -136,7 +137,8 @@ export const importBackup = (db: any, body: any) => {
         }
       }
     }
-    for(const row of body.tables.settings||[]) if(row.id===1) run(db,"UPDATE settings SET deadline=?,daily_target_hours=?,target_total=?,target_rw=?,target_math=?,acceptable_total=?,stretch_total=?,theme=?,text_size=?,density=?,updated_at=? WHERE id=1",row.deadline,row.daily_target_hours,row.target_total,row.target_rw,row.target_math,row.acceptable_total,row.stretch_total,row.theme,row.text_size,row.density,now());
+    for(const row of body.tables.settings||[]) if(row.id===1) run(db,"UPDATE settings SET deadline=?,daily_target_hours=?,target_total=?,target_rw=?,target_math=?,acceptable_total=?,stretch_total=?,theme=?,text_size=?,density=?,updated_at=? WHERE id=1",
+      CAMPAIGN.deadline,CAMPAIGN.dailyTargetHours,CAMPAIGN.targetTotal,CAMPAIGN.targetReadingWriting,CAMPAIGN.targetMath,CAMPAIGN.acceptableTotal,CAMPAIGN.stretchTotal,row.theme,row.text_size,row.density,now());
     for(const row of body.tables.app_state||[]) if(row.id===1) run(db,"UPDATE app_state SET last_route=?,selected_day=?,last_anchor=?,updated_at=? WHERE id=1",row.last_route,row.selected_day,row.last_anchor,now());
   };
   db.transaction(transaction)();

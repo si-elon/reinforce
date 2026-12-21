@@ -113,12 +113,13 @@ export function VerdictPage() {
       </div>
     <//>
 
-    <${Card}><span class="kicker">Gates (n=${gates.length})</span><h3>Recorded gate scores</h3>
+    <${Card}><span class="kicker">Checkpoints (n=${gates.length})</span><h3>Recorded checkpoint evidence</h3>
+      <p class="xs muted">Scores and bands inform progress review only; the fixed campaign does not change.</p>
       ${gates.length === 0 ? html`<p class="small muted">No gate scores were recorded — every figure below is uncalibrated.</p>` : html`
-      <div class="table-wrap" style=${"margin-top:8px"}><table class="data"><thead><tr><th>Day</th><th>Kind</th><th>Total</th><th>R+W</th><th>Math</th><th>Band</th><th>Contingency</th><th>Source</th></tr></thead>
+      <div class="table-wrap" style=${"margin-top:8px"}><table class="data"><thead><tr><th>Day</th><th>Kind</th><th>Total</th><th>R+W</th><th>Math</th><th>Band</th><th>Source</th></tr></thead>
         <tbody>${gates.map((g: any) => html`<tr key=${g.day + ":" + g.recordedAt}>
           <td class="num">${g.day}</td><td>${g.kind}</td><td class="num">${g.total ?? "—"}</td><td class="num">${g.rw ?? "—"}</td><td class="num">${g.math ?? "—"}</td>
-          <td>${g.band ? Badge({ children: g.band }) : "—"}</td><td>${g.contingency || "—"}</td><td>${g.source || "—"}</td>
+          <td>${g.band ? Badge({ children: g.band }) : "—"}</td><td>${g.source || "—"}</td>
         </tr>`)}</tbody></table></div>`}
     <//>
 
