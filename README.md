@@ -2,13 +2,17 @@
 
 Rainforce is a local-first SAT + IELTS Academic learning system for Linux desktops. Both learning tracks run in one application and one local database. The current package version is single-sourced in [`rainforce/package.json`](rainforce/package.json) — the build injects it into the app, and the CI consistency gate fails any doc that claims a different one.
 
-## What is new in 2.0
+## Current release: Rainforce 2.1.6.3
 
-- A multi-page, multi-workspace interface: dedicated SAT and IELTS workspaces, shared Practice/Revision/Analytics services, and a single CI-checked route registry with deep links (the registry is the source of truth; the "22-route" count from early drafts is gone). Bookmarks from 1.2.x keep working (legacy routes redirect automatically).
-- A calm, token-driven visual identity with light and dark themes, a command palette (Ctrl+K), dialogs, drawers, toasts, and skeletons, built on Preact + htm + signals (bundled at build time; no new runtime dependencies).
-- Server-side practice and exam sessions: reloads resume, and examination timing is server-authoritative (27 R&W questions / 32 minutes, 22 Math / 35 minutes).
-- Schema v4 (additive, with a pre-upgrade `.pre-2.0.bak` safety copy) and backup format v3; versioned content packs make steady-state boots write-free and cut cold start from ~5.7 s to well under a second; the application bootstrap payload shrank from 211 KB to under 5 KB.
-- Vocabulary spaced repetition (SM-2-lite) with FTS search, a mistake library with re-quiz, decomposed analytics endpoints, and a data inspector with integrity checks.
+- Simplifies Mission Control around the next fixed scheduled task and its block-completion flow.
+- Keeps the campaign calendar, targets, daily workload, sequence, quotas, and checkpoint positions fixed. Missed work is marked without shifting later work or creating catch-up scheduling.
+- Protects the canonical sequence from out-of-order task completion, missed checkpoint preemption, stale queued snapshots, backup imports, and content-pack upgrades while preserving learner progress.
+- Adds original SAT Reading and Writing practice and skill-specific IELTS practice-resource links.
+- CI verifies the fixed sequence, backup/import behavior, local-data persistence, content consistency, accessibility, and write-free steady-state startup.
+
+Update this section in the same change as `rainforce/package.json` for each
+release. GitHub Releases retain their individual version archives and notes;
+this README describes only the current release.
 
 ## Install or update
 
@@ -47,9 +51,4 @@ This removes the Rainforce application and its service, plus both the current st
 
 On the first update from an earlier installation, the installer checkpoints and copies the old SQLite database into Rainforce, verifies the copy, and retains the original database as a backup. Study data is stored separately from application source and is preserved during updates. The server binds to loopback only. No cloud account, hosted database, analytics, or remote runtime is required.
 
-See [the application README](rainforce/README.md) for the study plan, controls, backup and recovery, and known limitations, and [the current release notes](docs/redesign/RELEASE.md).
-
-Keep only that rolling release-note page in the repository: update it with the
-package version and curated notes in each release change. CI checks the version,
-and the release workflow removes any older version-stamped note files. Git
-history and published GitHub releases remain available.
+See [the application README](rainforce/README.md) for the study plan, controls, backup and recovery, and known limitations.
