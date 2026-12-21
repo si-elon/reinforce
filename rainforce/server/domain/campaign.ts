@@ -69,9 +69,8 @@ export const recordBaseline = (db: any, body: any) => {
   const source = String(body.source), date = String(body.date);
   db.prepare("UPDATE campaign SET baseline_total=?, baseline_rw=?, baseline_math=?, baseline_source=?, baseline_at=?, updated_at=? WHERE id=1")
     .run(total, rw, math, source, date, now());
-  // ULT-008: the baseline is the day-1 calibration gate (NL8). Capturing it is a
-  // gate event — it grows the evidence stream and projects to gate_runs. The
-  // structural gate day is 1; the real capture date is preserved in the payload.
+  // Baseline capture is source-labeled evidence for progress context. The
+  // structural evidence day is 1; the actual test date stays in the payload.
   recordEvidence(db, {
     kind: "gate_score",
     day: 1,

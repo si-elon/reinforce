@@ -66,42 +66,19 @@ async function collectEmittedRoutes(): Promise<{ routes: string[]; scenarios: nu
       db.exec(`DELETE FROM tasks; DELETE FROM days; DELETE FROM revision_queue; DELETE FROM vocabulary; DELETE FROM tribunal_items; DELETE FROM gate_runs;
         UPDATE campaign SET baseline_total=NULL, baseline_rw=NULL, baseline_math=NULL, baseline_source=NULL, baseline_at=NULL WHERE id=1;`);
     };
-    const yesterday = new Date(Date.now() - 86400000).toISOString();
-
-    // 1. Day-1 baseline gate (baseline missing).
+    // Empty days do not invent a gate or pull work across from another day.
     reset();
-    emit(1, "baseline gate");
+    emit(1, "empty day without baseline");
+    for (const day of [8, 15, 18]) emit(day, `checkpoint day ${day}`);
 
-    // 2. Checkpoint gates on the protected days (8/15/18, no gate run yet).
-    for (const day of [8, 15, 18]) { reset(); emit(day, `checkpoint gate day ${day}`); }
-
-    // 3. Tribunal branch (open tribunal item; baseline recorded so the gate
-    //    branch does not shadow it).
+    // The only non-complete action is the next versioned campaign task.
     reset();
-    db.prepare("UPDATE campaign SET baseline_total=1300, baseline_rw=650, baseline_math=650, baseline_source='bluebook', baseline_at='2026-12-15' WHERE id=1").run();
-    db.prepare("INSERT INTO tribunal_items(id, error_event_id, status, created_at, updated_at) VALUES('fixture-tribunal','fixture-event','open',?,?)").run(yesterday, yesterday);
-    emit(5, "tribunal");
-
-    // 4. Review branch, vocabulary due.
-    reset();
-    db.prepare("UPDATE campaign SET baseline_total=1300 WHERE id=1").run();
-    db.prepare("INSERT INTO vocabulary(id, day_num, word, definition, example, status, next_review) VALUES(9001, 1, 'fixture-word', 'fixture definition', 'fixture example sentence long enough to be realistic', 'uncertain', ?)").run(yesterday);
-    emit(5, "review (vocab due)");
-
-    // 5. Review branch, topics due.
-    reset();
-    db.prepare("UPDATE campaign SET baseline_total=1300 WHERE id=1").run();
-    db.prepare("INSERT INTO revision_queue(topic_id, next_due, interval_days, difficulty) VALUES('fixture-topic', ?, 2, 'normal')").run(yesterday);
-    emit(5, "review (topics due)");
-
-    // 6. Pending-task branch.
-    reset();
-    db.prepare("UPDATE campaign SET baseline_total=1300 WHERE id=1").run();
     db.prepare("INSERT INTO days(day_num, date, phase, focus, math_topic_id, reading_topic_id) VALUES(5, '2026-12-16', 'Foundation', 'fixture day', 'fixture-math', 'fixture-rw')").run();
     db.prepare("INSERT INTO tasks(id, day_num, sort_order, kind, title, description, href, estimate_min, priority, optional, completed) VALUES('fixture-task', 5, 1, 'task', 'Fixture task', 'Fixture description', '/practice', 30, 3, 0, 0)").run();
-    emit(5, "pending task");
+    emit(5, "next fixed task");
 
-    // 7. Day-complete branch.
+    // Day completion does not create recovery or carry-forward work.
+    const yesterday = new Date(Date.now() - 86400000).toISOString();
     db.prepare("UPDATE tasks SET completed=1, completed_at=? WHERE id='fixture-task'").run(yesterday);
     emit(5, "day complete");
 

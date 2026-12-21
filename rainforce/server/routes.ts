@@ -70,11 +70,8 @@ export function buildRouter(db: any, dbPath: string) {
   // ULT-021: single-request lesson completion (marks the lesson read, completes
   // the topic's earliest incomplete lesson task, and applies the completion
   // effects — one call, not the old N+1 fetch walk).
-  r.route("POST", "/api/lessons/:key/complete", (ctx) => {
-    const result = learning.completeLesson(db, ctx.params.key);
-    if ((result as any).error) return err((result as any).error, (result as any).status);
-    return json(result);
-  });
+  r.route("POST", "/api/lessons/:key/complete", () =>
+    err("Lesson completion is recorded by closing its active Mission Control block.", 409));
 
   // ---- practice + sessions + mistakes -------------------------------------
   r.route("GET", "/api/questions", (ctx) => json(practice.questionsList(db, ctx.url)));
@@ -263,6 +260,14 @@ export function buildRouter(db: any, dbPath: string) {
     const body = await parseBody(ctx.req);
     const result = blocks.closeBlock(db, ctx.params.id, body, now());
     if ((result as any).error) return err((result as any).error, (result as any).status);
+    if (body?.status === "completed") {
+      const task = get(db, "SELECT kind,topic_id,href FROM tasks WHERE id=? AND active=1", ctx.params.id) as any;
+      if (task?.kind === "lesson" && task.topic_id) {
+        const page = String(task.href || "").endsWith("/advanced") ? "advanced" : "foundation";
+        run(db, "UPDATE mastery SET lessons_read=? WHERE topic_id=?", page, task.topic_id);
+        applyLessonCompletion(db, task.topic_id);
+      }
+    }
     return json(result, 200);
   });
   r.route("POST", "/api/blocks/:id/abort", async (ctx) => {
@@ -272,15 +277,9 @@ export function buildRouter(db: any, dbPath: string) {
     return json(result, 200);
   });
 
-  // Logged re-derivation (interrupt): the only sanctioned mid-day plan change.
-  r.route("POST", "/api/plan/rederive", async (ctx) => {
-    const body = await parseBody(ctx.req);
-    const day = ctx.url.searchParams.get("day");
-    const d = day ? Number(day) : undefined;
-    const result = blocks.rederiveDayPlan(db, d, String(body?.trigger || "manual"), String(body?.reason || ""), { now: now() }, Boolean(body?.force));
-    if ((result as any).error) return err((result as any).error, (result as any).status);
-    return json(result, 200);
-  });
+  // Kept as an explicit conflict for older clients: no runtime action may
+  // re-derive or rearrange the immutable campaign sequence.
+  r.route("POST", "/api/plan/rederive", () => err("The fixed campaign plan cannot be re-derived.", 409));
 
   // Andon: stop the line. Always succeeds; stopping is honored, not alarming.
   r.route("POST", "/api/andon", async (ctx) => {
@@ -329,27 +328,16 @@ export function buildRouter(db: any, dbPath: string) {
     return json(result);
   });
 
-  // ---- Gate ceremony + band decisions + contingency apply (ULT-016, NL4) --
+  // ---- Checkpoint evidence and band decisions (ULT-016, NL4) ----------------
   r.route("GET", "/api/gates/:day", (ctx) => {
     const day = Number(ctx.params.day);
     if (!Number.isFinite(day) || day < 1 || day > 19) return err("Day must be an integer 1..19.", 400);
     return json(gates.gateCeremony(db, day));
   });
-  r.route("POST", "/api/gates/:day/apply", async (ctx) => {
-    const body = await parseBody(ctx.req);
+  r.route("POST", "/api/gates/:day/apply", (ctx) => {
     const day = Number(ctx.params.day);
     if (!Number.isFinite(day) || day < 1 || day > 19) return err("Day must be an integer 1..19.", 400);
-    const contingencyId = String(body.contingencyId || "");
-    if (!contingencyId) return err("A contingencyId is required to apply.", 400);
-    // Confirm the contingency exists in policy (defense in depth).
-    let reason = `Contingency ${contingencyId} applied after gate decision.`;
-    try {
-      const crow = db.prepare("SELECT payload_json FROM policy_entries WHERE kind='contingency' AND id=? AND active=1").get(contingencyId) as any;
-      if (crow) { const p = JSON.parse(crow.payload_json); reason = p.name || reason; }
-    } catch { /* keep default reason */ }
-    const result = blocks.rederiveDayPlan(db, day, "contingency", reason, { now: now() }, true);
-    if ((result as any).error) return err((result as any).error, (result as any).status);
-    return json({ ok: true, applied: contingencyId, snapshot: result.snapshot, evidence: result.evidence }, 200);
+    return err("Checkpoint results are evidence only; the fixed campaign plan cannot be changed.", 409);
   });
 
   r.route("GET", "/api/resources", () => json({ resources: resources.listResources(db) }));
@@ -357,28 +345,19 @@ export function buildRouter(db: any, dbPath: string) {
   // ---- settings + state ---------------------------------------------------
   r.route("PATCH", "/api/settings", async (ctx) => {
     const body = await parseBody(ctx.req);
-    const allowed:any={deadline:/^20\d\d-\d\d-\d\d$/,examDate:/^20\d\d-\d\d-\d\d$/,dailyTargetHours:(v:any)=>Number.isFinite(v)&&v>=1&&v<=16,targetTotal:(v:any)=>Number.isInteger(v)&&v>=400&&v<=1600,targetRW:(v:any)=>Number.isInteger(v)&&v>=200&&v<=800,targetMath:(v:any)=>Number.isInteger(v)&&v>=200&&v<=800,theme:["system","light","dark"],textSize:["comfortable","large"],density:["standard","compact"],startDate:/^\d{4}-\d{2}-\d{2}$/};
-    const current=get(db,"SELECT * FROM settings WHERE id=1"); const next:any={...current,deadline:current.deadline,dailyTargetHours:current.daily_target_hours,targetTotal:current.target_total,targetRW:current.target_rw,targetMath:current.target_math,theme:current.theme,textSize:current.text_size,density:current.density};
+    const fixedCampaignFields=new Set(["deadline","examDate","dailyTargetHours","targetTotal","targetRW","targetMath","startDate"]);
+    for (const key of Object.keys(body)) if (fixedCampaignFields.has(key)) return err(`${key} is fixed for this campaign.`);
+    const allowed:any={theme:["system","light","dark"],textSize:["comfortable","large"],density:["standard","compact"]};
+    const current=get(db,"SELECT * FROM settings WHERE id=1"); const next:any={...current,theme:current.theme,textSize:current.text_size,density:current.density};
     for (const [key,value] of Object.entries(body)) {
       if (!(key in allowed)) continue;
       const rule=allowed[key]; const valid=rule instanceof RegExp?rule.test(String(value)):Array.isArray(rule)?rule.includes(value):rule(value);
       if (!valid) return err(`Invalid setting: ${key}`);
       next[key]=value;
     }
-    if (next.targetRW+next.targetMath!==next.targetTotal && ("targetRW" in body || "targetMath" in body || "targetTotal" in body)) return err("Section targets must add up to the total target.");
-    run(db,`UPDATE settings SET deadline=?,daily_target_hours=?,target_total=?,target_rw=?,target_math=?,theme=?,text_size=?,density=?,updated_at=? WHERE id=1`,next.deadline,next.dailyTargetHours,next.targetTotal,next.targetRW,next.targetMath,next.theme,next.textSize,next.density,now());
+    run(db,`UPDATE settings SET theme=?,text_size=?,density=?,updated_at=? WHERE id=1`,next.theme,next.textSize,next.density,now());
     for (const [field, value] of Object.entries(body)) {
-      evidence.recordEvidence(db, { kind: "settings_change", day: plan.currentDay(db), payload: { field, oldValue: null, newValue: value }, source: "app" });
-    }
-    if (typeof next.startDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(next.startDate)) {
-      plan.setCampaignStart(db, next.startDate);
-    }
-    if (typeof body.examDate === "string") plan.setCampaignEnd(db, body.examDate);
-    if (typeof body.deadline === "string") plan.setCampaignEnd(db, body.deadline);
-    if (typeof body.dailyTargetHours === "number") {
-      const minutes = Math.round(body.dailyTargetHours * 60);
-      const scenario = minutes >= 480 ? "A8" : minutes >= 360 ? "B6" : "C5";
-      run(db, "UPDATE campaign SET daily_minutes_target=?,capacity_scenario=?,updated_at=? WHERE id=1", minutes, scenario, now());
+      if (field in allowed) evidence.recordEvidence(db, { kind: "settings_change", day: plan.currentDay(db), payload: { field, oldValue: null, newValue: value }, source: "app" });
     }
     return json({ok:true,settings:get(db,"SELECT * FROM settings WHERE id=1"),campaignStart:plan.campaignStart(db)});
   });
@@ -391,12 +370,9 @@ export function buildRouter(db: any, dbPath: string) {
     return json({ok:true});
   });
   r.route("POST", "/api/tasks/:id", async (ctx) => {
-    const id=decodeURIComponent(ctx.params.id); const body=await parseBody(ctx.req);
-    const complete=body.completed!==false;
-    const task=get(db,"SELECT * FROM tasks WHERE id=? AND active=1",id); if(!task) return err("Task not found.",404);
-    run(db,"UPDATE tasks SET completed=?,completed_at=? WHERE id=?",complete?1:0,complete?now():null,id);
-    if (complete && task.kind==="lesson" && task.topic_id) applyLessonCompletion(db, task.topic_id);
-    return json({ok:true,task:get(db,"SELECT * FROM tasks WHERE id=?",id)});
+    const id=decodeURIComponent(ctx.params.id);
+    const task=get(db,"SELECT id FROM tasks WHERE id=? AND active=1",id); if(!task) return err("Task not found.",404);
+    return err("Scheduled work is completed by closing its active Mission Control block.",409);
   });
 
   // ---- topic (legacy alias) ----------------------------------------------

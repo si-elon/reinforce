@@ -2,15 +2,17 @@
 // palette trigger), command palette (Ctrl+K), offline banner, breadcrumbs.
 import { html } from "htm/preact";
 import { effect } from "@preact/signals";
-import { route, navOpen, booted, saveState, themeMode, setTheme, markSaving, markSaved } from "../state/store.ts";
+import { route, navOpen, booted, saveState, themeMode, setTheme, markSaving, markSaved, loadBootstrap } from "../state/store.ts";
 import { navigate } from "../router.ts";
-import { Icon, IconButton, ToastRoot, Spinner } from "../ui/index.ts";
-import { apiGet } from "../api/client.ts";
+import { Icon, IconButton, ToastRoot, Spinner, Button, toast } from "../ui/index.ts";
+import { apiGet, apiPost } from "../api/client.ts";
 import { APP_VERSION } from "../shared/version.ts";
-import { signal } from "@preact/signals";
+import { signal, useSignal } from "@preact/signals";
+import { dataSignal, refreshKey } from "../lib/hooks.ts";
 
 const NAV = [
   { group: "Workspace", items: [
+    { path: "/mission", label: "Mission Control", icon: "play" },
     { path: "/", label: "Overview", icon: "home" },
     { path: "/ledger", label: "Ledger", icon: "chart" },
     { path: "/verdict", label: "Verdict", icon: "flag" },
@@ -96,8 +98,28 @@ export function CommandPalette() {
 }
 
 export function AppShell({ page }: { page: any }) {
+  const mission = dataSignal("/api/mission");
+  const closing = useSignal(false);
+  const activeBlockId = mission.value.data?.activeBlockId;
+  const activeAction = mission.value.data?.nextAction;
   const active = (path: string) => (path === "/" ? route.value === "/" : route.value === path || route.value.startsWith(path + "/") || (path === "/sat" && route.value.startsWith("/sat/")));
   const dark = themeMode.value !== "light";
+  const finishActiveBlock = async () => {
+    if (!activeBlockId || closing.value) return;
+    closing.value = true;
+    try {
+      await apiPost(`/api/blocks/${encodeURIComponent(activeBlockId)}/close`, { status: "completed", successCriteria: activeAction?.successCriteria || [] });
+      refreshKey("api:/api/mission");
+      refreshKey("api:/api/plan");
+      await loadBootstrap();
+      toast("Task completed and saved.");
+    } catch (e: any) {
+      refreshKey("api:/api/mission");
+      toast(e.message || "Could not complete the task.", "err");
+    } finally {
+      closing.value = false;
+    }
+  };
   return html`<div class=${["app", navOpen.value ? "nav-open" : ""].join(" ")}>
     <aside class="sidebar" aria-label="Primary navigation">
       <div class="brand"><div class="brand-mark">R</div><b>Rainforce</b></div>
@@ -130,6 +152,10 @@ export function AppShell({ page }: { page: any }) {
         </div>
       </header>
       ${saveState.value === "failed" ? html`<div class="banner offline" style=${"margin:12px 24px"}>${Icon({ name: "warn", size: 16 })} Some changes could not be saved. Your latest actions may not have persisted.</div>` : null}
+      ${activeBlockId && route.value !== "/mission" ? html`<div class="banner info" role="status" style=${"margin:12px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px"}>
+        <span>${Icon({ name: "clock", size: 16 })} Active: ${activeAction?.title || "scheduled work"}</span>
+        <${Button} size="sm" variant="primary" loading=${closing.value} onClick=${finishActiveBlock}>Complete current block<//>
+      </div>` : null}
       <main class="content" id="main">
         ${booted.value ? page?.content : html`<div class="stack">${Spinner()}<span class="muted small">Opening Rainforce…</span></div>`}
       </main>

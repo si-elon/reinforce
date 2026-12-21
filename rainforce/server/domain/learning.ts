@@ -1,15 +1,11 @@
 // Learning engine: topics, lessons, mastery, lesson-read resume tracking, and
 // the SAT workspace surfaces (topic grids, overview, progress). Lesson
 // completion effects (task completed + learned + revision enrollment) live in
-// the shared applyLessonCompletion, invoked by both the task toggle and the
-// on-page completion CTA.
+// the Mission Control block-close route.
 import { now } from "../http/respond.ts";
 
 export const applyLessonCompletion = (db: any, topicId: string) => {
-  // Fixed (ULT-021): the mastery UPDATE was missing its .run() — the statement
-  // was prepared but never executed, so lesson completion silently never
-  // advanced mastery to 'learned' or stamped lesson_completed_at. Both
-  // completion paths (task toggle + on-page CTA) go through here.
+  // The UPDATE and revision enrollment are part of scheduled block completion.
   db.prepare("UPDATE mastery SET status=CASE WHEN status='not-started' THEN 'learned' ELSE status END,lesson_completed_at=COALESCE(lesson_completed_at,?) WHERE topic_id=?").run(now(), topicId);
   db.prepare("INSERT OR IGNORE INTO revision_queue(topic_id,next_due,interval_days,difficulty) VALUES(?,?,1,'normal')").run(topicId, now());
 };
@@ -45,30 +41,6 @@ export const markLessonRead = (db: any, key: string) => {
   if (!lesson) return { error: "Lesson not found.", status: 404 as const } as const;
   db.prepare("UPDATE mastery SET lessons_read=? WHERE topic_id=?").run(lesson.page, lesson.topic_id);
   return { ok: true, lessonsRead: lesson.page } as const;
-};
-
-// ULT-021: on-page lesson completion in ONE request. The old client walked
-// /api/plan + up to 19 day-details to find the day's lesson task (an N+1
-// fetch pattern); the task lookup is now a single indexed query, and the
-// completion effects (task completed + mastery status + revision enrollment)
-// stay exactly the same as the calendar checkbox path.
-export const completeLesson = (db: any, key: string) => {
-  const parsed = parseLessonKey(key);
-  if (!parsed) return { error: "Lesson key is invalid.", status: 400 as const } as const;
-  const lesson = db.prepare("SELECT * FROM lessons WHERE id=?").get(key) as any;
-  if (!lesson) return { error: "Lesson not found.", status: 404 as const } as const;
-  const topicId = String(lesson.topic_id);
-  db.prepare("UPDATE mastery SET lessons_read=? WHERE topic_id=?").run(lesson.page, topicId);
-  const task = db.prepare("SELECT id FROM tasks WHERE kind='lesson' AND topic_id=? AND completed=0 AND active=1 ORDER BY day_num, sort_order LIMIT 1").get(topicId) as any;
-  if (task) db.prepare("UPDATE tasks SET completed=1, completed_at=? WHERE id=?").run(now(), task.id);
-  applyLessonCompletion(db, topicId);
-  return { ok: true as const, lessonsRead: lesson.page, topicId, taskCompleted: Boolean(task), taskId: task ? String(task.id) : null } as const;
-};
-
-// Lesson-key helper for the API: 'topicId-foundation' -> lesson row.
-export const parseLessonKey = (key: string) => {
-  const match = key.match(/^([^-]+.*?)-(foundation|advanced)$/);
-  return match ? { topicId: match[1], page: match[2] } : null;
 };
 
 export const satOverview = (db: any) => {

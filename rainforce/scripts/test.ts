@@ -25,6 +25,7 @@ let child;
 let legacyChild;
 let v2Child;
 let v3Child;
+let completedMissionTask: { id: string; day: number } | null = null;
 const legacyPort=4198;
 const v2Port=4199;
 const v3Port=4196;
@@ -121,13 +122,19 @@ try {
   assert.equal(plan.days.length,19);
   assert.equal(plan.days[1].date,'2026-12-20');
   assert.equal(plan.days[7].mock_number,1);assert.equal(plan.days[14].mock_number,2);  // days[] is 0-indexed: day 8 and day 15
+  assert.equal(plan.days[0].date,'2026-12-19');assert.equal(plan.days[14].date,'2027-01-02');assert.equal(plan.days[18].date,'2027-01-06');
   const day1=(await req('/api/plan/day/1')).data;
   const day2=(await req('/api/plan/day/2')).data;
   const day8=(await req('/api/plan/day/8')).data;
+  const day9=(await req('/api/plan/day/9')).data;
   const day12=(await req('/api/plan/day/12')).data;
   const day15=(await req('/api/plan/day/15')).data;
   const day19=(await req('/api/plan/day/19')).data;
   assert.ok(day1.tasks.some(t=>t.kind==='orientation'));  assert.ok(day2.tasks.some(t=>t.id==='d02-ielts-listening'));
+  assert.equal((await req('/api/plan/next?day=9')).data.blockId,day9.tasks.find((t:any)=>!t.completed).id,'a missed Day 8 checkpoint does not block Day 9 work');
+  assert.equal((await req('/api/plan/rederive','POST',{trigger:'missed_day'})).status,409,'runtime clients cannot re-derive the fixed campaign plan');
+  assert.equal((await req('/api/gates/8/apply','POST',{contingencyId:'C5'})).status,409,'checkpoint bands cannot change the fixed campaign plan');
+  assert.equal((await req('/api/lessons/linear-functions-foundation/complete','POST',{})).status,409,'lesson pages cannot complete scheduled work outside Mission Control');
   assert.ok(!day8.tasks.some(t=>String(t.kind).startsWith('ielts')),'SAT checkpoint 1 (Day 8) is protected');
   assert.ok(!day15.tasks.some(t=>String(t.kind).startsWith('ielts')),'SAT checkpoint 2 (Day 15) is protected');
   assert.ok(day12.tasks.some(t=>t.id==='d12-ielts-full-mock'));
@@ -179,6 +186,15 @@ try {
   assert.deepEqual([...new Set(ieltsStatics.lessons.map(lesson=>lesson.module))].sort(),['listening','reading','speaking','writing'],'all four IELTS skill modules have lesson content');
   assert.equal(new Set(ieltsStatics.missions.flatMap(mission=>mission.actionIds)).size,64,'all 64 curriculum actions are placed in fixed missions');
   assert.ok(ieltsStatics.resources.some(r=>r.id==='idp-bangladesh-practice'),'Bangladesh partner resource is present');
+  for(const skill of ['listening','academic-reading','writing-task-1','writing-task-2','speaking']) assert.ok(ieltsStatics.resources.some((r:any)=>r.skills?.includes(skill)),`${skill} has an authorized external practice link`);
+  const listeningMission=(await req('/api/ielts/missions/d02-ielts-listening')).data.mission;
+  assert.ok(listeningMission.resources.some((r:any)=>r.id==='bc-listening'),'a Listening mission links directly to skill-specific official practice');
+  const readingMission=(await req('/api/ielts/missions/d04-ielts-reading-logic')).data.mission;
+  assert.ok(readingMission.resources.some((r:any)=>r.id==='bc-reading'),'an Academic Reading mission links directly to skill-specific official practice');
+  const writingMission=(await req('/api/ielts/missions/d07-ielts-task1-report')).data.mission;
+  assert.ok(writingMission.resources.some((r:any)=>r.id==='bc-writing'),'a Writing mission links directly to skill-specific official practice');
+  const speakingMission=(await req('/api/ielts/missions/d11-ielts-speaking')).data.mission;
+  assert.ok(speakingMission.resources.some((r:any)=>r.id==='bc-speaking'),'a Speaking mission links directly to skill-specific official practice');
   const ieltsOverview=(await req('/api/ielts/overview')).data;
   assert.equal(ieltsOverview.modules.length,5);
   assert.ok(ieltsOverview.boundary.length>0,'the honest boundary statement appears once at workspace level');
@@ -186,23 +202,23 @@ try {
 
   // -------------------------------------------------------- questions + tasks
   const day1Task=day1.tasks[0];
-  const toggled=await req(`/api/tasks/${day1Task.id}`,'POST',{completed:true});
-  assert.equal(toggled.status,200);
-  assert.equal(toggled.data.task.completed,1,'task completion is returned after persisting');
-  const taskUnchecked=await req(`/api/tasks/${day1Task.id}`,'POST',{completed:false});
-  assert.equal(taskUnchecked.status,200);
-  assert.equal(taskUnchecked.data.task.completed,0,'task can be unchecked and persisted');
-  assert.equal((await req('/api/plan/day/1')).data.tasks.find((t:any)=>t.id===day1Task.id).completed,false,'unchecked state survives a fresh read');
-  await req(`/api/tasks/${day1Task.id}`,'POST',{completed:true});
-  assert.ok(!('stats' in toggled.data),'task responses no longer embed the stats blob');
+  const manualTaskCompletion=await req(`/api/tasks/${day1Task.id}`,'POST',{completed:true});
+  assert.equal(manualTaskCompletion.status,409,'scheduled work must complete through Mission Control');
+  assert.equal((await req('/api/plan/day/1')).data.tasks.find((t:any)=>t.id===day1Task.id).completed,false,'a rejected task update leaves progress unchanged');
   const mathQ=(await req('/api/questions?subject=Math&limit=120')).data.questions;
   const rwQ=(await req('/api/questions?subject=Reading%20%26%20Writing&limit=120')).data.questions;
   // 40 original Math items + 17 original Hard items (ULT-017 hard-tier pack).
-  assert.equal(mathQ.length,57);assert.equal(rwQ.length,27);
+  assert.equal(mathQ.length,57);  assert.equal(rwQ.length,54);
   assert.equal(mathQ.filter(q=>q.question_type==='mcq'&&q.choices.length===4&&q.answer_index>=0&&q.answer_index<4).length,51);
   assert.equal(mathQ.filter(q=>q.question_type==='spr').length,6);
   assert.equal(mathQ.filter(q=>q.difficulty==='Hard').length,17,'every Math topic now carries a Hard item (I-9)');
-  assert.equal(rwQ.filter(q=>q.question_type==='mcq'&&q.choices.length===4&&q.answer_index>=0&&q.answer_index<4).length,27);
+  assert.equal(new Set(rwQ.map(q=>q.id)).size,54,'R&W has two non-overlapping module-sized pools');
+  assert.equal(rwQ.filter(q=>q.question_type==='mcq'&&q.choices.length===4&&q.answer_index>=0&&q.answer_index<4&&q.explanation?.trim()).length,54,'every original R&W item has four choices, a valid key, and an explanation');
+  assert.deepEqual([...new Set(rwQ.map(q=>q.topic_id))].sort().map(id=>[id,rwQ.filter(q=>q.topic_id===id).length]),[
+    ['boundaries',6],['central-ideas',6],['cross-text-connections',6],['form-structure-sense',6],
+    ['inference-evidence',6],['rhetorical-synthesis',6],['text-structure-purpose',6],['transitions',6],['words-in-context',6],
+  ],'the R&W practice pool is balanced across the nine existing strands');
+  for(const difficulty of ['Easy','Medium','Hard']) assert.equal(rwQ.filter(q=>q.difficulty===difficulty).length,18,`R&W has 18 ${difficulty} items`);
 
   // -------------------------------------------------- standalone attempt path
   const q=mathQ.find(x=>x.question_type==='mcq');
@@ -309,10 +325,26 @@ try {
     assert.ok(queue.upcomingTopics.length>=1,'rated topics appear in the upcoming queue');assert.ok(typeof queue.vocabDue==='number');
     // completing a lesson enrolls the topic as due immediately (use the
     // Reading lesson so the topic is untouched by the earlier Math attempts)
-    const lessonTask=day1.tasks.find(t=>t.kind==='lesson'&&t.href.startsWith('/reading/'));
-    await req(`/api/tasks/${lessonTask.id}`,'POST',{completed:true});
+    let mission=(await req('/api/mission')).data;
+    let scheduledLesson:any=null;
+    for(let i=0;i<4&&mission.nextAction.kind!=='complete';i++){
+      const currentDayPlan=(await req(`/api/plan/day/${mission.nextAction.day}`)).data;
+      const currentTask=currentDayPlan.tasks.find((t:any)=>t.id===mission.nextAction.blockId);
+      assert.ok(currentTask,"Mission Control points to a task in today's fixed plan");
+      if(currentTask.kind==='lesson'){scheduledLesson=currentTask;break;}
+      assert.equal((await req('/api/blocks/start','POST',{blockId:currentTask.id})).status,201);
+      assert.equal((await req(`/api/blocks/${currentTask.id}/close`,'POST',{status:'completed',successCriteria:['done']})).status,200);
+      mission=(await req('/api/mission')).data;
+    }
+    assert.ok(scheduledLesson,'Mission Control reaches the scheduled lesson in order');
+    assert.equal((await req('/api/blocks/start','POST',{blockId:scheduledLesson.id})).status,201);
+    assert.equal((await req(`/api/blocks/${scheduledLesson.id}/close`,'POST',{status:'completed',successCriteria:['done']})).status,200);
+    completedMissionTask={id:scheduledLesson.id,day:mission.nextAction.day};
     const queue2=(await req('/api/revision/queue')).data;
-    assert.ok(queue2.dueTopics.length>=1,'lesson completion enrolls the topic for spaced revision');
+    assert.ok(queue2.dueTopics.some((topic:any)=>topic.topic_id===scheduledLesson.topic_id),'closing the scheduled lesson enrolls its topic for spaced revision');
+    const completedTopic=(await req(`/api/sat/topic/${scheduledLesson.topic_id}`)).data;
+    assert.equal(completedTopic.mastery.status,'learned','scheduled lesson completion advances topic mastery');
+    assert.equal(completedTopic.mastery.lessons_read,scheduledLesson.href.endsWith('/advanced')?'advanced':'foundation','scheduled lesson completion records the correct page');
     const vocab=day2 ? (await req('/api/vocabulary?day=2')).data.words[0] : null;
     const review=await req('/api/vocabulary/review','POST',{id:vocab.id,rating:'known'});
     assert.equal(review.status,200);
@@ -366,14 +398,18 @@ try {
   }
 
   // ------------------------------------------------------- settings + mocks
-  const setting=await req('/api/settings','PATCH',{dailyTargetHours:7.5});
-  assert.equal(setting.status,200);assert.equal(setting.data.settings.daily_target_hours,7.5);
+  for(const payload of [
+    {dailyTargetHours:7.5},{targetTotal:1580},{targetRW:780},{targetMath:800},
+    {deadline:'2026-12-31'},{examDate:'2026-12-31'},{startDate:'2026-12-20'},
+  ]) assert.equal((await req('/api/settings','PATCH',payload)).status,400,'fixed campaign settings reject edits');
+  const setting=await req('/api/settings','PATCH',{theme:'dark'});
+  assert.equal(setting.status,200);assert.equal(setting.data.settings.daily_target_hours,8);
+  assert.equal(setting.data.settings.deadline,'2027-01-06');
+  assert.equal(setting.data.settings.target_total,1590);
+  assert.equal(setting.data.settings.target_rw,790);
+  assert.equal(setting.data.settings.target_math,800);
   const mock=await req('/api/mock','POST',{id:1,rwScore:790,mathScore:800,notes:'Test fixture only'});
   assert.equal(mock.status,200);assert.equal(mock.data.mock.total_score,1590);
-  const startDate=await req('/api/settings','PATCH',{startDate:'2026-12-19'});
-  assert.equal(startDate.status,200);assert.equal(startDate.data.campaignStart,'2026-12-19');
-  const badStart=await req('/api/settings','PATCH',{startDate:'not-a-date'});
-  assert.equal(badStart.status,400);
 
   // ------------------------- ULT-003: source-labeled gate score entry (F-mock-entry front door)
   const mockSim=await req('/api/mock','POST',{id:2,rwScore:640,mathScore:660,source:'simulation',notes:'Section simulation dress rehearsal'});
@@ -390,12 +426,11 @@ try {
   assert.equal(radarCounters.find((m:any)=>m.id===2).total_score,1300,'the Overview checkpoint radar data reflects the score');
   assert.equal(radarCounters.find((m:any)=>m.id===2).source,'simulation','the radar data carries the score source');
 
-  // ------------------------- ULT-002: baseline capture (NL8) — write, validation, posture, gate
+  // ------------------------- ULT-002: baseline capture (NL8) — write, validation, posture, no sequence gate
   const todayIso=new Date().toISOString().slice(0,10);
   const yesterdayIso=new Date(Date.now()-86400000).toISOString().slice(0,10);
   const baseDay1Before=(await req('/api/plan/next?day=1')).data;
-  assert.equal(baseDay1Before.kind,'baseline_diagnostic','the day-1 gate fires while the baseline is missing');
-  assert.equal(baseDay1Before.route,'/data','the gate emits a registry route (ULT-005)');
+  assert.equal(baseDay1Before.blockId,'d01-orientation-1','a missing baseline does not replace the first scheduled task');
   const badBase1=await req('/api/campaign/baseline','POST',{total:9999,rw:650,math:650,source:'bluebook',date:yesterdayIso});
   assert.equal(badBase1.status,400,'out-of-range totals are rejected');
   const badBase2=await req('/api/campaign/baseline','POST',{total:1310,rw:660,math:651,source:'bluebook',date:yesterdayIso});
@@ -411,20 +446,17 @@ try {
   assert.equal(goodBase.data.baseline.total,1310);
   assert.ok(goodBase.data.posture&&['realistic','aggressive','very aggressive'].includes(goodBase.data.posture.label),'the posture label is computed');
   const baseDay1After=(await req('/api/plan/next?day=1')).data;
-  assert.notEqual(baseDay1After.kind,'baseline_diagnostic','the day-1 gate resolves once the baseline is recorded');
-  // Posture bands are deterministic when the deadline is fixed.
-  await req('/api/settings','PATCH',{deadline:new Date(Date.now()+200*86400000).toISOString().slice(0,10)});
-  const postureFar=(await req('/api/campaign/baseline')).data;
-  assert.equal(postureFar.posture.label,'realistic','a 280-point gap spread over ~200 days is realistic');
-  await req('/api/settings','PATCH',{deadline:new Date(Date.now()+2*86400000).toISOString().slice(0,10)});
-  const postureNear=(await req('/api/campaign/baseline')).data;
-  assert.equal(postureNear.posture.label,'very aggressive','a 280-point gap inside 2 days is very aggressive');
-  assert.equal(postureNear.posture.gap,280);
+  assert.equal(baseDay1After.blockId,baseDay1Before.blockId,'capturing a baseline does not reorder the fixed daily sequence');
+  const {postureFor}=await import('../server/domain/campaign.ts');
+  const baseline={total:1310,rw:660,math:650,source:'bluebook',at:yesterdayIso};
+  assert.equal(postureFor(baseline,{target_total:1590,deadline:new Date(Date.now()+200*86400000).toISOString().slice(0,10)}).label,'realistic');
+  const postureNear=postureFor(baseline,{target_total:1590,deadline:new Date(Date.now()+2*86400000).toISOString().slice(0,10)});
+  assert.equal(postureNear.label,'very aggressive','posture remains a computed read-only interpretation');
+  assert.equal(postureNear.gap,280);
   // Consolidation: baseline at target.
   const atTarget=await req('/api/campaign/baseline','POST',{total:1590,rw:790,math:800,source:'simulation',date:todayIso});
   assert.equal(atTarget.data.posture.label,'realistic');
   assert.ok(atTarget.data.posture.gap<=0,'baseline at target consolidates');
-  await req('/api/settings','PATCH',{deadline:'2026-12-31'});
 
   // ------------------------- ULT-007: the single insert-only evidence write path
   {
@@ -536,9 +568,9 @@ try {
   assert.ok(afterRestart.counters.attempts.total>=3,'practice attempts survive server restart');
   assert.equal(afterRestart.counters.mocks[0].total_score,1590,'mock result survives server restart');
   assert.equal((await req('/api/ielts/assessments')).data.assessments.length,5,'IELTS scores and planned records survive server restart');
-  assert.equal(afterRestart.settings.daily_target_hours,7.5,'settings survive server restart');
-  const day1After=(await req('/api/plan/day/1')).data;
-  assert.equal(day1After.tasks[0].completed,true,'task completion survives server restart');
+  assert.equal(afterRestart.settings.daily_target_hours,8,'fixed study capacity survives server restart');
+  const completedDayAfterRestart=(await req(`/api/plan/day/${completedMissionTask?.day}`)).data;
+  assert.equal(completedDayAfterRestart.tasks.find((t:any)=>t.id===completedMissionTask?.id).completed,true,'Mission Control task completion survives server restart');
   const postBackupRecord=await req('/api/ielts/assessments','POST',{assessmentDate:'2026-12-24',type:'listening',title:'Added after backup',scores:[{component:'listening',band:6,rawCorrect:25,rawTotal:40}]});
   assert.equal(postBackupRecord.status,201);
   assert.equal((await req('/api/ielts/assessments')).data.assessments.length,6);
@@ -560,12 +592,24 @@ try {
   const restoredBackup=(await req('/api/export')).data;
   assert.equal(restoredBackup.schemaVersion,5);
   assert.equal(restoredBackup.tables.revision_queue.length,backup.tables.revision_queue.length,'backup import restores the revision queue');
+  const editedBackup=structuredClone(backup);
+  Object.assign(editedBackup.tables.campaign[0],{start_date:'2026-12-20',exam_date:'2027-01-07',capacity_scenario:'C5',daily_minutes_target:300});
+  Object.assign(editedBackup.tables.settings[0],{deadline:'2027-01-07',daily_target_hours:5,target_total:1500,target_rw:700,target_math:800});
+  assert.equal((await req('/api/import','POST',editedBackup)).status,200,'backup import accepts learner data while canonicalizing fixed campaign fields');
+  const canonical=(await req('/api/bootstrap')).data.settings;
+  assert.equal(canonical.deadline,'2027-01-06');
+  assert.equal(canonical.daily_target_hours,8);
+  assert.equal(canonical.target_total,1590);
+  assert.equal(canonical.target_rw,790);
+  assert.equal(canonical.target_math,800);
+  assert.equal((await req('/api/plan')).data.days[0].date,'2026-12-19');
+  assert.equal((await req('/api/import','POST',backup)).status,200,'the original backup can restore learner progress after the tamper fixture');
 
   // ---------------------------------------------------------- data inspection
   const inspect=(await req('/api/data/inspect')).data;
   assert.equal(inspect.integrity,'ok');
   assert.equal(inspect.schemaVersion,8,'schema is v8 (v7 verdict records + 2.1.5 re-anchor)');
-  assert.ok(inspect.packs['sat-core']===3&&inspect.packs['ielts-academic']===3&&inspect.packs['policy-core']===1,'content packs include sat-core v3 (hard-tier pack) + ielts-academic v3 (id-keyed mission hrefs) + policy-core v1');
+  assert.ok(inspect.packs['sat-core']===4&&inspect.packs['ielts-academic']===4&&inspect.packs['policy-core']===1,'content packs include sat-core v4 + ielts-academic v4 + policy-core v1');
   assert.ok(typeof inspect.counts.evidence==='number','inspect reports the evidence count');
   assert.ok(typeof inspect.dbSizeBytes==='number');
   assert.ok(inspect.ftsAvailable===true||inspect.ftsAvailable===false,'FTS availability is reported');
@@ -627,9 +671,9 @@ try {
     for (const t of ["days","topics","tasks","questions","attempts","mastery","vocabulary","vocabulary_reviews","revision_queue","mock_tests","resources","desmos_lessons","app_state","settings","lessons"]) {
       countsBefore[t]=Number((prep.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as any).n);
     }
-    // Roll back v4 markers so the next boot performs the real v3->v4 migration.
+    // Roll back v4+ markers so the next boot performs the real v3->v8 path.
     prep.exec("DROP TRIGGER IF EXISTS vocabulary_ai; DROP TRIGGER IF EXISTS vocabulary_ad; DROP TRIGGER IF EXISTS vocabulary_au; DROP TABLE IF EXISTS vocabulary_fts;");
-    prep.exec("DELETE FROM practice_sessions; DELETE FROM session_attempts; DROP TABLE IF EXISTS session_attempts; DROP TABLE IF EXISTS practice_sessions; DROP TABLE IF EXISTS campaign; DELETE FROM content_packs; DELETE FROM schema_migrations WHERE version=4;");
+    prep.exec("DELETE FROM practice_sessions; DELETE FROM session_attempts; DROP TABLE IF EXISTS session_attempts; DROP TABLE IF EXISTS practice_sessions; DROP TABLE IF EXISTS campaign; DELETE FROM content_packs; DELETE FROM schema_migrations WHERE version>=4;");
     prep.exec("ALTER TABLE vocabulary DROP COLUMN ease; ALTER TABLE vocabulary DROP COLUMN reps; ALTER TABLE vocabulary DROP COLUMN lapse;");
     prep.exec("ALTER TABLE vocabulary_reviews DROP COLUMN ease_after; ALTER TABLE mastery DROP COLUMN lessons_read; ALTER TABLE settings DROP COLUMN revision_config_json;");
     prep.close();
@@ -926,7 +970,7 @@ try {
     assert.ok(run.contingency,'each band maps to a contingency pack');
     const ceremony=gates.gateCeremony(db,8);
     assert.equal(ceremony.band,'on_track');assert.equal(ceremony.passed,true);
-    assert.ok(Array.isArray(ceremony.actions)&&ceremony.actions.length>0,'ceremony preview lists contingency actions');
+    assert.ok(!Object.hasOwn(ceremony,'contingency')&&!Object.hasOwn(ceremony,'actions'),'checkpoint context exposes no actionable contingency');
     // immutability: re-scoring the same day writes a NEW record, never mutates
     await new Promise(r=>setTimeout(r,110)); // separate the timestamps
     const ev2=evidenceMod.recordEvidence(db,{kind:'gate_score',day:8,payload:{gateKind:'checkpoint',source:'bluebook',total:1300,rw:650,math:650,notes:'rescore'},source:'app'});
@@ -987,29 +1031,19 @@ try {
     });
     const clock = { now: "2026-12-17T08:00:00.000Z" };
 
-    // ULT-010 scenario 1: baseline-missing day → gate (baseline_diagnostic), blocked.
-    const s1 = sched.decide(mkState({ day: 1, baseline: null }), clock);
-    assert.equal(s1.kind, "baseline_diagnostic", "day 1 without baseline emits baseline_diagnostic");
-    assert.equal(s1.blocked, true, "baseline gate blocks progression");
-    assert.equal(s1.priorityClass, "gate", "baseline gate is priority class gate");
-    assert.equal(s1.route, "/data", "baseline gate emits a registry route");
+    const scheduledTask = { id: "fixed-task", kind: "task", title: "Scheduled lesson", why: "fixed", durationMin: 45, successCriteria: [], route: "/plan/day/1", inputs: {}, protected: false };
+    // Baseline and missed checkpoints remain evidence, never gates that replace or shift scheduled work.
+    const s1 = sched.decide(mkState({ day: 1, baseline: null, admitted: [scheduledTask] }), clock);
+    assert.equal(s1.blockId, "fixed-task", "a missing baseline does not replace scheduled work");
+    assert.equal(s1.blocked, false);
+    const s2 = sched.decide(mkState({ day: 9, gateRuns: [], admitted: [scheduledTask] }), clock);
+    assert.equal(s2.blockId, "fixed-task", "an unrecorded earlier checkpoint does not block the next day");
 
-    // ULT-010 scenario 2: gate-due day → checkpoint, blocked.
-    const s2 = sched.decide(mkState({ day: 8, gateRuns: [] }), clock);
-    assert.equal(s2.kind, "checkpoint", "gate day without a run emits checkpoint");
-    assert.equal(s2.blocked, true, "checkpoint gate blocks progression");
-    assert.equal(s2.priorityClass, "gate");
-
-    // ULT-010 scenario 3: deviations-pending day → deviation_review.
-    const s3 = sched.decide(mkState({ openTribunal: 3 }), clock);
-    assert.equal(s3.kind, "deviation_review", "open deviations emit deviation_review");
-    assert.equal(s3.priorityClass, "deviation");
-    assert.equal(s3.route, "/review/deviations", "deviation review routes to the dedicated correction surface");
-
-    // ULT-010 scenario 4: review-due day → review.
-    const s4 = sched.decide(mkState({ dueTopics: 2, vocabDue: 1 }), clock);
-    assert.equal(s4.kind, "review", "due reviews emit review");
-    assert.equal(s4.priorityClass, "review");
+    // Review queues and deviations remain available as evidence but cannot preempt fixed work.
+    const s3 = sched.decide(mkState({ openTribunal: 3, admitted: [scheduledTask] }), clock);
+    assert.equal(s3.blockId, "fixed-task", "open deviations do not replace the scheduled task");
+    const s4 = sched.decide(mkState({ dueTopics: 2, vocabDue: 1, admitted: [scheduledTask] }), clock);
+    assert.equal(s4.blockId, "fixed-task", "due reviews do not replace the scheduled task");
 
     // ULT-010 scenario 5: normal day → plan task.
     const s5 = sched.decide(mkState({
@@ -1019,25 +1053,14 @@ try {
     assert.equal(s5.priorityClass, "plan", "plan block is priority class plan");
     assert.equal(s5.blockId, "task-1");
 
-    // ULT-010 scenario 6: recovery day → recovery.
-    const s6 = sched.decide(mkState({ recovery: { active: true, reason: "test" } }), clock);
-    assert.equal(s6.kind, "recovery", "recovery day emits recovery");
-    assert.equal(s6.priorityClass, "recovery");
-
-    // Priority: gate beats deviation beats review beats plan.
-    const s7 = sched.decide(mkState({ day: 8, gateRuns: [], openTribunal: 3, dueTopics: 2 }), clock);
-    assert.equal(s7.priorityClass, "gate", "gate outranks deviation and review");
-
-    // Interrupt handlers are pure and return the re-derivation trigger.
-    assert.equal(sched.andonHandler("tired").trigger, "andon");
-    assert.equal(sched.missedDayHandler().trigger, "missed_day");
-    assert.equal(sched.capacityShortfallHandler().trigger, "capacity");
-    assert.equal(sched.sleepTriggerHandler().trigger, "sleep");
-    assert.equal(sched.recoveryLoadCurve("sleep"), "C5", "sleep trigger uses the lowest load curve");
-    assert.equal(sched.recoveryLoadCurve("andon"), "B6", "andon uses reduced load");
+    const s6 = sched.decide(mkState({ day: 8, gateRuns: [], openTribunal: 3, dueTopics: 2, admitted: [scheduledTask] }), clock);
+    assert.equal(s6.blockId, "fixed-task", "missed checkpoints, reviews, and deviations never rearrange scheduled work");
+    const overCapacity = sched.admitBlocks({ candidates: [scheduledTask, { ...scheduledTask, id: "over-capacity", durationMin: 600 }], capacityMinutes: 1, loadCurve: "A8" });
+    assert.equal(overCapacity.admitted.length, 2, "capacity does not silently drop versioned daily tasks");
+    assert.equal(overCapacity.deferred.length, 0, "fixed tasks are never moved to a later day");
   }
 
-  // ULT-011: morning derivation + day-stable snapshot + logged re-derivation.
+  // ULT-011: morning derivation + day-stable fixed snapshot.
   {
     const schema = await import("../server/db/schema.ts");
     const migrations = await import("../server/db/migrations.ts");
@@ -1063,15 +1086,15 @@ try {
     assert.equal(snap2.id, snap1.id, "reload mid-day shows the same snapshot (day-stable, F16)");
     assert.equal(snap2.superseded, 0);
 
+    const legacyBlock = { ...snap1.blocks[0], id: "legacy-review-day-5", kind: "review", title: "Legacy due review" };
+    const withLegacy = [...snap1.blocks, legacyBlock];
+    db.prepare("UPDATE day_plan_snapshots SET blocks_json=?,admitted_json=? WHERE id=?")
+      .run(JSON.stringify(withLegacy), JSON.stringify([...snap1.admitted, legacyBlock.id]), snap1.id);
     const mission = blocks.missionAction(db, 5, clock);
     assert.ok(mission.nextAction && mission.nextAction.route, "mission action carries a route");
     assert.ok(mission.dayProgress.admitted >= 1, "day progress reports admitted blocks");
-
-    const red = blocks.rederiveDayPlan(db, 5, "andon", "learner stopped the line", clock, true);
-    assert.equal(red.snapshot.trigger, "andon", "re-derivation carries the interrupt trigger");
-    assert.equal(blocks.getSnapshot(db, 5).id, red.snapshot.id, "the new snapshot becomes current");
-    const evCount = Number((db.prepare("SELECT COUNT(*) AS n FROM evidence WHERE kind='rederive'").get() as any).n || 0);
-    assert.equal(evCount, 1, "re-derivation is logged as a rederive evidence event");
+    assert.notEqual(mission.nextAction.blockId, legacyBlock.id, "a legacy snapshot cannot reintroduce a due-review block");
+    assert.ok(!mission.snapshot.blocks.some((b:any) => b.id === legacyBlock.id), "legacy dynamic snapshot items are hidden from Mission Control");
     db.close();
   }
 
@@ -1092,11 +1115,16 @@ try {
     db.prepare("INSERT OR IGNORE INTO days(day_num,date,phase,focus,math_topic_id,reading_topic_id) VALUES(?,?,?,?,?,?)").run(today, '2026-12-16', 'Foundation', 'fx', 'linear-equations', 'central-ideas');
     db.prepare("INSERT OR IGNORE INTO topics(id,subject,domain,title,skills_json,prerequisites_json,summary,content_json) VALUES('linear-equations','Math','','x','[]','[]','s','{}')").run();
     db.prepare("INSERT OR IGNORE INTO questions(id,topic_id,domain,difficulty,stem,choices_json,answer_index,explanation,distractors_json,hints_json,seconds,question_type) VALUES('s2-q1','linear-equations','Math','Easy','s','[\"a\",\"b\"]',0,'e','[]','[]',30,'mcq')").run();
+    db.prepare("DELETE FROM tasks WHERE day_num=?").run(today);
     db.prepare(`INSERT OR IGNORE INTO tasks(id,day_num,sort_order,kind,title,description,href,estimate_min,priority,optional)
       VALUES('s2-task-1',?,999,'task','Task 1','d','/sat/topic/linear-functions/foundation',45,2,0)`).run(today);
+    db.prepare(`INSERT OR IGNORE INTO tasks(id,day_num,sort_order,kind,title,description,href,estimate_min,priority,optional)
+      VALUES('s2-task-2',?,1000,'task','Task 2','d','/sat/topic/linear-functions/foundation',45,2,0)`).run(today);
     const clock = { now: "2026-12-17T08:00:00.000Z" };
     blocks.deriveDayPlan(db, today, clock); // admit the task to today's snapshot so startBlock recognizes it
 
+    const outOfOrder = blocks.startBlock(db, "s2-task-2", clock.now);
+    assert.equal(outOfOrder.status, 409, "a later fixed task cannot be started ahead of the next one");
     const started = blocks.startBlock(db, "s2-task-1", clock.now);
     assert.equal(started.ok, true, "startBlock opens a block");
     assert.equal(started.block.status, "active");
@@ -1110,6 +1138,7 @@ try {
     const closed = blocks.closeBlock(db, "s2-task-1", { status: "completed", actualMin: 40, actualItems: 16, successCriteria: ["done"] }, clock.now);
     assert.equal(closed.ok, true, "closeBlock closes the block");
     assert.equal(closed.block.status, "completed");
+    assert.equal(Number((db.prepare("SELECT completed FROM tasks WHERE id='s2-task-1'").get() as any).completed),1,"closing a scheduled block also completes its fixed-plan task");
 
     const run = db.prepare("SELECT * FROM block_runs WHERE id='blk_s2-task-1'").get() as any;
     assert.ok(run, "block_runs row is written");
@@ -1286,7 +1315,7 @@ try {
     db.close();
   }
 
-  // ------------------------- ULT-021: deep links + single-call completion ---
+  // ------------------------- ULT-021: deep links + scheduled completion -----
   {
     const schema=await import("../server/db/schema.ts");
     const migrations=await import("../server/db/migrations.ts");
@@ -1308,25 +1337,17 @@ try {
     const both=sessions.createSession(db,{mode:'learning',filters:{topics:[mathTopic.id,rwTopic.id]},size:8});
     const topics=new Set(((both as any).questions||[]).map((q:any)=>q.topicId));
     assert.ok(topics.has(mathTopic.id)&&topics.has(rwTopic.id),'the ?math=…&reading=… link produces a mixed set from both topics');
-    // lesson completion: ONE request (no N+1 walk), effects identical to the checkbox
+    // Lesson progress and mastery effects are separated from task completion;
+    // the server route applies mastery when Mission Control closes the block.
     const lessonTopic=db.prepare("SELECT id FROM topics WHERE subject='Math' LIMIT 1").get() as any;
-    const lessonTask=db.prepare("SELECT id FROM tasks WHERE kind='lesson' AND topic_id=? AND completed=0 ORDER BY day_num LIMIT 1").get(lessonTopic.id) as any;
-    assert.ok(lessonTask,'the fixture topic has a lesson task');
-    const result=learning.completeLesson(db,`${lessonTopic.id}-foundation`);
-    assert.equal((result as any).ok,true,'the single-call completion succeeds');
-    assert.equal((result as any).taskCompleted,true,'the earliest incomplete lesson task is completed');
-    assert.equal((result as any).taskId,lessonTask.id);
-    const taskRow=db.prepare("SELECT completed,completed_at FROM tasks WHERE id=?").get(lessonTask.id) as any;
-    assert.equal(taskRow.completed,1,'the task row is completed');
-    assert.ok(taskRow.completed_at,'completion is timestamped');
+    assert.equal(learning.markLessonRead(db,`${lessonTopic.id}-foundation`).lessonsRead,'foundation');
+    learning.applyLessonCompletion(db,lessonTopic.id);
     const mastery=db.prepare("SELECT status,lessons_read FROM mastery WHERE topic_id=?").get(lessonTopic.id) as any;
-    assert.equal(mastery.status,'learned','mastery advances to learned');
-    assert.equal(mastery.lessons_read,'foundation','the lesson page is recorded');
-    assert.ok(Number((db.prepare("SELECT COUNT(*) AS n FROM revision_queue WHERE topic_id=?").get(lessonTopic.id) as any).n)>0,'revision enrollment happens');
-    // a second completion is idempotent (no task left to complete)
-    const again=learning.completeLesson(db,`${lessonTopic.id}-foundation`);
-    assert.equal((again as any).taskCompleted,false,'no duplicate task completion');
-    assert.equal(learning.completeLesson(db,'not-a-lesson-key').status,400,'an invalid lesson key is rejected');
+    assert.equal(mastery.status,'learned','scheduled completion advances mastery to learned');
+    assert.equal(mastery.lessons_read,'foundation','reading progress remains available');
+    assert.ok(Number((db.prepare("SELECT COUNT(*) AS n FROM revision_queue WHERE topic_id=?").get(lessonTopic.id) as any).n)>0,'scheduled completion enrolls spaced revision');
+    learning.applyLessonCompletion(db,lessonTopic.id);
+    assert.equal(Number((db.prepare("SELECT COUNT(*) AS n FROM revision_queue WHERE topic_id=?").get(lessonTopic.id) as any).n),1,'repeated completion does not duplicate revision enrollment');
     db.close();
   }
 
@@ -1365,7 +1386,7 @@ try {
     mig.close();
   }
 
-  console.log('\nPASS: 2.0 gates (slim bootstrap <=25KB, zero-write steady-state boot, v3->v4 migration with pre-upgrade backup, server-authoritative exam timing, SRS v2, FTS search, mistake library, backup v3 with v1/v2 imports, legacy redirects) and the 1.2.2 behavioral contract (fixed 19-day calendar, protected checkpoints, IELTS CRUD + validation, separate score scales, restart persistence, deep routes, reset). ULTRA S0: version single-source, unified route registry, baseline capture (NL8) with posture, source-labeled mock entry (F-mock-entry front door), honest timing (measured windows), registry-only emitter routes. ULTRA S1: v6 evidence stream (single insert-only write path, server-only timestamps, monotonic seq), v5->v6 migration with versioned backup + M0 backfill, seven v5-table writers with rebuild-deterministic projections, policy-core v1 (arc, gate bands, C1-C7, risk-off, load curves) with idempotent version-gated seeding. ULTRA S2: pure scheduler decide() with priority classes gate>deviation>review>plan>recovery and admission control; morning derivation + day-stable snapshots + logged re-derivation; block lifecycle start/answer/close writing evidence + block_runs. ULTRA S3: deviation exit-rule engine (2 clean / 2 rungs, miss resets streak, queue drains), gate band decisions from policy + immutable gate_runs + contingency apply/re-derive, hard-tier Math pack + I-9 satisfiable proven rule. ULTRA S4: daily mark from evidence (n-carrying), baseline-anchored labeled trajectory, policy-driven risk-off triggers (sleep/capacity/missed-day), immutable verdict records (deterministic assembly, 409 gate, manual early verdict), IELTS poka-yoke (id-keyed missions, component-complete full-mock, edit preserves unsent components), deep-link practice filters, single-call lesson completion, v6->v7 migration with versioned backup.');
+  console.log('\nPASS: Rainforce 2.1.6.3 fixed-sequence acceptance, 111 original SAT practice questions, Mission Control completion, no-preemption gates for missed checkpoints/reviews/deviations, stale-snapshot filtering, immutable campaign settings across backup import, IELTS integration, evidence and persistence, build/route/content consistency, migrations, privacy boundaries, and regressions.');
 } catch(error) {
   console.error('\nFAIL:',error);process.exitCode=1;
 } finally {

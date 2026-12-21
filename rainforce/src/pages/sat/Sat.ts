@@ -1,13 +1,10 @@
-// SAT workspace: overview, subject indexes (topic grids), topic lesson with
-// on-page completion, Desmos mini-course, SAT progress.
+// SAT workspace: overview, subject indexes (topic grids), scheduled lessons,
+// Desmos mini-course, SAT progress.
 import { html } from "htm/preact";
 import { signal } from "@preact/signals";
 import { navigate } from "../../router.ts";
 import { Card, Button, Badge, Progress, Icon, Tabs, StatCard, Skeleton, EmptyState, STATUS_VARIANT } from "../../ui/index.ts";
-import { dataSignal, minutes, fmtDate, refreshKey } from "../../lib/hooks.ts";
-import { apiPost } from "../../api/client.ts";
-import { toast } from "../../ui/index.ts";
-import { markSaving, markSaved, markFailed } from "../../state/store.ts";
+import { dataSignal, minutes, fmtDate } from "../../lib/hooks.ts";
 
 export function SatOverviewPage() {
   const s = dataSignal("/api/sat/overview");
@@ -84,17 +81,6 @@ export function TopicLessonPage({ topicId, page }: { topicId: string; page: stri
   if (!d?.topic) return EmptyState({ title: "Topic not found", action: Button({ children: "Back to SAT", onClick: () => navigate("/sat") }) });
   const t = d.topic;
   const current = d.lessons.find((l: any) => l.page === lessonPage.value) || d.lessons[0];
-  const complete = async () => {
-    markSaving();
-    try {
-      // ULT-021: one request — the server finds the topic's lesson task and
-      // applies every completion effect (the old client walked the plan API
-      // up to 19 times; findTaskFor never returned anything).
-      await apiPost("/api/lessons/" + t.id + "-" + lessonPage.value + "/complete", {});
-      markSaved(); toast("Lesson marked complete");
-      refreshKey(`sat-topic-${t.id}-${lessonPage.value}`);
-    } catch { markFailed(); }
-  };
   return html`<div class="stack">
     <nav class="crumbs"><a href="/sat">SAT</a><span class="sep">/</span><a href=${t.subject === "Math" ? "/sat/math" : "/sat/reading-writing"}>${t.subject}</a><span class="sep">/</span><span>${t.title}</span></nav>
     <div class="page-head">
@@ -114,8 +100,7 @@ export function TopicLessonPage({ topicId, page }: { topicId: string; page: stri
           ${current.content.example.answer ? html`<p><b>Answer:</b> <span class="mono">${current.content.example.answer}</span></p>` : null}
         </section>` : null}
         <hr class="divider" />
-        <${Button} variant="primary" icon="check" size="lg" onClick=${complete}>Mark lesson complete →<//>
-        <p class="xs muted">Performs exactly the calendar checkbox: task completion, mastery status, and revision enrollment.</p>
+        <p class="xs muted">When this lesson is today's scheduled block, close it from Mission Control to record completion. Reading other lessons does not change the fixed sequence.</p>
       </article>
       <aside class="lesson-side stack">
         <${Card}><span class="kicker">Status</span>

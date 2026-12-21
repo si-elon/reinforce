@@ -35,16 +35,6 @@ export function IeltsOverviewPage() {
   const s = cachedSignal("ielts-overview", async (sg: any) => { sg.value = { loading: false, data: await apiGet("/api/ielts/overview") }; });
   if (s.value.loading) return Skeleton({ lines: 6 });
   const d = s.value.data;
-  const setMissionCompleted = async (mission: any, completed: boolean) => {
-    s.value = { ...s.value, data: { ...d, missions: d.missions.map((item: any) => item.id === mission.id ? { ...item, completed } : item) } };
-    try {
-      await apiPost(`/api/tasks/${encodeURIComponent(mission.id)}`, { completed });
-      refreshKey("ielts-overview");
-    } catch (e: any) {
-      refreshKey("ielts-overview");
-      toast(e.message || "Mission completion could not be saved.", "err");
-    }
-  };
   return html`<div class="stack" style=${"gap:24px"}>
     <div class="page-head"><div><span class="kicker">IELTS Academic Workspace</span><h1 style=${"font-size:24px"}>IELTS position</h1></div>
       <div class="actions"><${Button} icon="pen" onClick=${() => navigate("/ielts/assessments")}>Assessments<//><${Button} icon="layers" onClick=${() => navigate("/ielts/progress")}>Progress<//></div></div>
@@ -59,11 +49,10 @@ export function IeltsOverviewPage() {
     </div>
     <${Card}><span class="kicker">Fixed mission timeline</span><h3>IELTS missions inside the 19-day plan</h3>
       <div class="stack" style=${"margin-top:8px;gap:6px"}>
-        ${d.missions.map((m: any) => html`<div class="task-row ${m.completed ? "done" : ""}">
-          <input type="checkbox" class="task-check" checked=${Boolean(m.completed)} aria-label=${`${m.completed ? "Mark incomplete" : "Mark complete"}: ${m.title}`}
-            onChange=${(e: any) => setMissionCompleted(m, Boolean(e.currentTarget.checked))} />
-          <div style=${"flex:1"}><div class="task-title" onClick=${() => navigate("/ielts/mission/" + m.id)}>${m.title}</div><div class="xs muted">Day ${m.day} · ${m.minutes} min${m.kind && m.kind !== "ielts" ? " · " + m.kind : ""}</div></div>
-        </div>`)}
+        ${d.missions.map((m: any) => html`<button class="task-row ${m.completed ? "done" : ""}" onClick=${() => navigate("/ielts/mission/" + m.id)} aria-label=${`Open ${m.title}`}>
+          <div style=${"flex:1;text-align:left"}><div class="task-title">${m.title}</div><div class="xs muted">Day ${m.day} · ${m.minutes} min${m.kind && m.kind !== "ielts" ? " · " + m.kind : ""}${m.completed ? " · completed" : ""}</div></div>
+          ${m.completed ? Badge({ variant: "success", children: "Done" }) : Icon({ name: "chevronRight", size: 16 })}
+        </button>`)}
       </div>
     <//>
   </div>`;
@@ -131,10 +120,14 @@ export function IeltsMissionPage({ id }: { id: string }) {
       ${m.actions?.length ? html`<${Card} pad=${true} style=${"background:var(--surface-2);margin-top:10px"}><span class="kicker">Actions</span>
         <div class="stack" style=${"margin-top:6px;gap:6px"}>${m.actions.map((a: any) => html`<div class="task-row"><div style=${"flex:1"}><div class="task-title small">${a.title}</div><div class="xs muted">${a.learningIntent || ""}</div></div></div>`)}</div>
       <//>` : m.actionIds ? html`<div class="xs muted" style=${"margin-top:8px"}>${m.actionIds.length} action${m.actionIds.length === 1 ? "" : "s"} scheduled for this mission.</div>` : null}
+      ${m.resources?.length ? html`<${Card} pad=${true} style=${"background:var(--surface-2);margin-top:10px"}><span class="kicker">Practice links</span>
+        <div class="stack" style=${"margin-top:6px;gap:6px"}>${m.resources.map((resource:any) => html`<a class="small" href=${resource.url} target="_blank" rel="noopener noreferrer">${resource.name} ↗</a>`)}</div>
+        <p class="xs muted" style=${"margin:8px 0 0"}>Practice stays on the provider's site; Rainforce stores no IELTS audio, transcripts, or writing responses.</p>
+      <//>` : null}
       <div class="row" style=${"gap:10px;margin-top:10px"}>
         ${m.kind === "ielts-mock"
           ? Button({ variant: "primary", icon: "pen", children: "Record full-mock scores", onClick: () => navigate("/ielts/assessments?new=full-mock") })
-          : Button({ variant: "primary", icon: "pen", children: "Record the outcome", onClick: () => navigate("/ielts/assessments") })}
+          : m.kind === "ielts-review" ? Button({ variant: "primary", icon: "pen", children: "Record mock scores", onClick: () => navigate("/ielts/assessments") }) : null}
         <${Button} icon="calendar" onClick=${() => navigate("/plan/day/" + m.day)}>Day tasks<//>
       </div>
     <//>`)}

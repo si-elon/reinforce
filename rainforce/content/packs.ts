@@ -28,7 +28,7 @@ export type SeedHelpers = {
 export const REGISTRY: Pack[] = [
   {
     id: "sat-core",
-    version: 3,
+    version: 4, // v4: original SAT R&W questions now have complete choices and explanations
     kind: "exam",
     seed(h) {
       seedSatCore(h);
@@ -36,7 +36,7 @@ export const REGISTRY: Pack[] = [
   },
   {
     id: "ielts-academic",
-    version: 3, // v3: mission task hrefs keyed by server-minted mission id (ULT-020)
+    version: 4, // v4: skill-specific practice links on fixed IELTS missions
     kind: "exam",
     seed(h) {
       seedIeltsAcademic(h);
@@ -61,6 +61,13 @@ export const REGISTRY: Pack[] = [
 // and the two official mock slots. Ported verbatim from the 1.2.2 boot block.
 // ---------------------------------------------------------------------------
 function seedSatCore({ db, now, dayDate, slug }: SeedHelpers) {
+  // A content-pack upgrade restores the immutable campaign configuration while
+  // leaving learner evidence, baseline, assessment, and completion data intact.
+  db.prepare(`UPDATE settings SET deadline=?,daily_target_hours=?,target_total=?,target_rw=?,target_math=?,
+    acceptable_total=?,stretch_total=?,updated_at=? WHERE id=1`)
+    .run(CAMPAIGN.deadline,CAMPAIGN.dailyTargetHours,CAMPAIGN.targetTotal,CAMPAIGN.targetReadingWriting,CAMPAIGN.targetMath,CAMPAIGN.acceptableTotal,CAMPAIGN.stretchTotal,now());
+  db.prepare(`UPDATE campaign SET start_date=?,exam_date=?,capacity_scenario='A8',daily_minutes_target=?,updated_at=? WHERE id=1`)
+    .run(CAMPAIGN.startDate,CAMPAIGN.deadline,CAMPAIGN.dailyTargetHours*60,now());
   const byId = new Map(TOPICS.map((t: any) => [t.id, t]));
 
   const insertTopic = db.prepare(`INSERT OR IGNORE INTO topics(id,subject,domain,title,skills_json,prerequisites_json,summary,content_json)
@@ -134,7 +141,12 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?)`);
   for (const item of RESOURCES as any[]) updateResource.run(item.name,item.kind,item.access,item.supports,item.url,item.recommended,item.id);
   const insertDesmos = db.prepare("INSERT OR IGNORE INTO desmos_lessons(id,sort_order,title,body,practice) VALUES(?,?,?,?,?)");
   for (const [idx,item] of (DESMOS_LESSONS as any[]).entries()) insertDesmos.run(item.id,idx+1,item.title,item.body,item.practice);
-  for (const n of [1,2]) db.prepare("INSERT OR IGNORE INTO mock_tests(id,planned_day,test_date) VALUES(?,?,?)").run(n,n===1?8:15,dayDate(n===1?8:15));
+  for (const n of [1,2]) {
+    const plannedDay = n === 1 ? 8 : 15;
+    const testDate = dayDate(plannedDay);
+    db.prepare("INSERT OR IGNORE INTO mock_tests(id,planned_day,test_date) VALUES(?,?,?)").run(n,plannedDay,testDate);
+    db.prepare("UPDATE mock_tests SET test_date=? WHERE planned_day=?").run(testDate,plannedDay);
+  }
 }
 
 // ---------------------------------------------------------------------------

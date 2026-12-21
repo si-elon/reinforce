@@ -2,9 +2,14 @@
 
 A private, local-first Rainforce SAT + IELTS Academic learning application. It keeps SAT and IELTS Academic in one application, with guided IELTS lessons, fixed missions, official/partner external practice links, resource references, and manual assessment tracking alongside the existing SAT curriculum, vocabulary, revision, analytics, and local persistence. The 2.x engine line (the Mission Control re-conception build) has landed real learner-facing capability across its slices — score entry, baseline capture, honest timing, the daily ledger, the campaign verdict, and IELTS poka-yoke — with every existing study record preserved. The current package version is single-sourced in [`package.json`](package.json).
 
-## What is new in 2.1.6.2
+## What is new in 2.1.6.3
 
-- **Documentation cleanup:** removed references to retired project artifacts.
+- **Fixed daily loop:** Mission Control starts only the next scheduled block; closing it records task completion. Due reviews, open deviations, missed checkpoints, and recovery signals no longer preempt or re-derive the fixed sequence. Older snapshots are filtered so stale adaptive blocks cannot return after upgrade or backup restore.
+- **Missed work stays missed:** the calendar continues on its original day; missed tasks are marked on the Plan timeline and are never carried forward. Campaign dates, daily target, score goals, and checkpoint positions are locked to the versioned campaign.
+- **Checkpoint results are evidence:** band decisions remain visible, but applying a contingency or re-deriving a plan is rejected. Baselines and review queues remain available as context without blocking scheduled work.
+- **Simpler Mission Control:** one next scheduled action, compact day progress, and a ledger link replace defer/recovery controls and due-work glances.
+- **Original R&W practice:** the app-authored SAT Reading & Writing question pool is expanded to 54 items, balanced across nine strands and three difficulty levels, with answer explanations.
+- **IELTS integration:** each daily IELTS mission links to skill-matched authorized external practice. The local app continues to store only progress references and learner-entered assessment evidence.
 
 ## What is new in 2.1.5
 
@@ -18,7 +23,7 @@ A private, local-first Rainforce SAT + IELTS Academic learning application. It k
 ## What is new in 2.1.3
 
 - **Checkpoint score entry (the first engine capability):** mock and checkpoint scores — Bluebook, paper, Question Bank, or section simulation — can finally be recorded in the app from the Analytics/Mocks screen with their source labeled; Analytics and the Overview checkpoint radar reflect them immediately. Before this, no screen could store a mock score at all.
-- **Baseline capture:** the Settings baseline form records your real SAT baseline (total / R&W / Math, with source and date), server-validated; it drives day-1 calibration and the posture label (realistic / aggressive / very aggressive).
+- **Baseline capture:** the Settings baseline form records a source-labeled SAT baseline (total / R&W / Math, with date), server-validated; it informs the progress posture label but never changes or gates scheduled work.
 - **Honest timing:** attempt windows are now measured server-side (question shown → submitted); the old client-declared 30-second constant is rejected, and pace analytics reflect measured work.
 - **Route registry + single version source:** all routes live in one registry that CI diffs against what the app can emit (drift fails the build), and the version is injected from package.json at build time — the "22 routes" / version-string fiction is gone.
 
@@ -40,16 +45,16 @@ A private, local-first Rainforce SAT + IELTS Academic learning application. It k
 - **SAT mock checkpoints:** Day 8 and Day 15 link to College Board's Bluebook practice; the app stores section scores entered from the official report.
 - **IELTS Academic integration:** Listening, Academic Reading, Writing Task 1/2, and Speaking lessons are shown inside Rainforce. Authentic test responses happen on approved external resources, Cambridge material, paper, or with an assessor. The app stores only source references, manually entered bands, optional criteria, raw Listening/Reading correct counts, and feedback.
 - **Separate score scales:** SAT mock records remain on the 200–800 section scale; IELTS records remain on the 0–9 band scale. They are never combined.
-- **One fixed calendar:** Day 2 starts the current sequence. SAT checkpoint dates (day 8 and day 15) and the day-12 external IELTS full mock remain fixed; past missions are not carried forward or dynamically regenerated.
+- **One fixed calendar:** the campaign runs December 19, 2026–January 6, 2027. Day 8 and Day 15 are SAT checkpoints, Day 12 is the IELTS full mock, and Day 19 is the taper. Daily work totals 8 hours/480 minutes, with a 1590 SAT target (790 R&W + 800 Math), 1580 acceptable, and 1600 stretch. Past missions are not carried forward.
 - **Progress:** task completion, question attempts, topic status, spaced-revision queue, vocabulary retrieval, and mock history.
 - **Persistence:** SQLite is the source of truth. Browser storage is not used as the primary database. The last route and selected day are saved to SQLite.
 - **Privacy:** no account, cloud sync, analytics trackers, ads, or third-party runtime APIs. External learning resources open only when selected.
 
 ## Important date note
 
-The learner reports **December 31, 2026** as the SAT appointment and **January 4, 2027** as the IELTS Academic appointment. These are learner-reported dates, not independently verified bookings. The SAT application keeps December 31 as an editable planning deadline. College Board's public 2026–27 SAT weekend calendar lists **December 5, 2026**, then **March 6, 2027**; it does not list December 31. The date in the app is not represented as independently verified. Confirm the special appointment with the responsible college authority.
+The learner reports **December 31, 2026** as the SAT appointment and **January 4, 2027** as the IELTS Academic appointment. These dates are not independently verified. The immutable campaign ends January 6, 2027, so its Day 15 SAT checkpoint (January 2) falls after the reported SAT date, and its deadline falls after the reported IELTS date. This is a known plan/date conflict; the application preserves the fixed campaign and does not silently move work or targets. Confirm the special appointments with the responsible test authorities.
 
-The preparation dates are December 12–30 inclusive. Day 8 is December 19; Day 15 is December 26; Day 19 is December 30.
+The app does not claim that College Board's public 2026–27 weekend calendar verifies the reported December 31 date.
 
 ## Requirements
 
@@ -140,7 +145,7 @@ The server and acceptance tests run on Bun only. The backend uses `Bun.serve` an
 ## Limitations stated plainly
 
 - Bluebook itself must be launched separately for official full-length adaptive practice. This web app does not reproduce College Board's secure test environment, adaptive routing algorithm, official question bank, or scaled-score conversion.
-- Its 67 practice questions (including six numeric-response Math items) are original SAT-style learning items, not official questions. Official items are linked through College Board's Student Question Bank and Bluebook; copyrighted official questions are not copied into the app.
+- Its 111 practice questions (including six numeric-response Math items) are original SAT-style learning items, not official questions. Official items are linked through College Board's Student Question Bank and Bluebook; copyrighted official questions are not copied into the app.
 - The timed module simulator uses the official question count and module time, but its questions are app-authored and fixed-pool. It is not an adaptive second module.
 - The supplied Google Drive folder could not be opened through available browser access. No claims are made about its contents. A ZIP export or the relevant files are needed to inspect it.
 - The sample HTML described in the prompt was not attached. The build therefore uses the master prompt and the verified resource links, not an absent sample design.
