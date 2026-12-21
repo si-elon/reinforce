@@ -2,9 +2,9 @@
 
 A private, local-first Rainforce SAT + IELTS Academic learning application. It keeps SAT and IELTS Academic in one application, with guided IELTS lessons, fixed missions, official/partner external practice links, resource references, and manual assessment tracking alongside the existing SAT curriculum, vocabulary, revision, analytics, and local persistence. The 2.x engine line (the Mission Control re-conception build) has landed real learner-facing capability across its slices — score entry, baseline capture, honest timing, the daily ledger, the campaign verdict, and IELTS poka-yoke — with every existing study record preserved. The current package version is single-sourced in [`package.json`](package.json).
 
-## What is new in 2.1.6.1
+## What is new in 2.1.6.2
 
-- **Planning cleanup:** removed the superseded `.planning/rainforce-2.1/task_plan.md` artifact.
+- **Documentation cleanup:** removed references to retired project artifacts.
 
 ## What is new in 2.1.5
 
@@ -24,7 +24,6 @@ A private, local-first Rainforce SAT + IELTS Academic learning application. It k
 
 ## What is new in 2.1.2
 
-- **Planning milestone:** the Rainforce 2.1.2 "Mission Control" re-conception package has landed under `.planning/rainforce-ultimate/` — 14 files carrying the full loop census, paradigm rotation, rival review, three stress-tested concepts, the ultimate design (12 invariants, 21 failure modes, four 10x moves), the data-preserving migration plan, and the 23-task implementation roadmap for the next engine build.
 - **Unified version strings:** package.json, both READMEs, the bootstrap payload, and the UI fallbacks now all report one version, fixing the 2.0.0/2.1.0/2.1.1 disagreement.
 - **Runtime unchanged:** application behavior is identical to 2.1.1; the engine build (baseline capture, honest timing, scored gates, computed plans) follows the landed roadmap.
 

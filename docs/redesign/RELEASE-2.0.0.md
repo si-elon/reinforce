@@ -68,5 +68,4 @@ The Bun acceptance suite (`rainforce/scripts/test.sh`) covers, beyond the full 1
 - Design: `docs/redesign/rainforce-next-generation-design.md`, `docs/redesign/product-information-architecture.md`
 - Engines: `docs/redesign/internal-system-redesign.md`
 - Data: `docs/redesign/data-architecture.md`, `docs/redesign/migration-strategy.md`
-- Evidence: `.planning/rainforce-next-generation/findings.md`
 - Implementation plan: `docs/superpowers/plans/2026-12-09-rainforce-next-generation.md`

@@ -1,7 +1,7 @@
 # Rainforce 2.1.4 — Release notes (S4: ledger + verdict + IELTS poka-yoke + polish)
 
 The final slice of the Rainforce 2.1.x re-conception engine build
-(`.planning/rainforce-ultimate/`, ULT-018..023). With this slice every loop of
+(ULT-018..023). With this slice every loop of
 the design closes in the running app: the daily mark, the campaign verdict,
 the IELTS recording path, and the CI gates that keep the 2.1 defect class
 (plan shipped, engine absent) from recurring.
