@@ -47,4 +47,4 @@ This removes the Rainforce application and its service, plus both the current st
 
 On the first update from an earlier installation, the installer checkpoints and copies the old SQLite database into Rainforce, verifies the copy, and retains the original database as a backup. Study data is stored separately from application source and is preserved during updates. The server binds to loopback only. No cloud account, hosted database, analytics, or remote runtime is required.
 
-See [the application README](rainforce/README.md) for the study plan, controls, backup and recovery, and known limitations, and [docs/redesign/RELEASE-2.0.0.md](docs/redesign/RELEASE-2.0.0.md) for the full 2.0 release notes.
+See [the application README](rainforce/README.md) for the study plan, controls, backup and recovery, and known limitations, and [the current release notes](docs/redesign/RELEASE.md).

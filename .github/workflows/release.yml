@@ -49,3 +49,16 @@ jobs:
             --title "Rainforce ${{ steps.package.outputs.version }}" \
             --generate-notes \
             --target "${GITHUB_SHA}"
+      - name: Keep only current release notes in the repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${{ steps.package.outputs.tag }}" --json body --jq '.body' > "$RUNNER_TEMP/release-notes.md"
+          bash scripts/update-release-doc.sh "${{ steps.package.outputs.version }}" "$RUNNER_TEMP/release-notes.md"
+          git add -A -- docs/redesign/
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "docs: update Rainforce release notes to ${{ steps.package.outputs.version }}"
+            git push origin HEAD:main
+          fi
