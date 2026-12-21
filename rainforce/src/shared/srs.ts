@@ -1,6 +1,6 @@
 // SRS v2 — pure scheduling math shared by the server (rating endpoints) and
 // the client (upcoming-interval display). SM-2-lite for vocabulary; extended
-// ladder for topics. See docs/redesign/internal-system-redesign.md §3.
+// ladder for topics.
 
 export type VocabRating = "known" | "unsure" | "missed";
 export type VocabState = { ease: number; reps: number; lapse: number; intervalDays?: number };

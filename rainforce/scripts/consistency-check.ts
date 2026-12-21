@@ -15,7 +15,7 @@
 //
 // Run: bun run scripts/consistency-check.ts   (exits 0 on pass, 1 on drift)
 import { Database } from "bun:sqlite";
-import { mkdtempSync, readdirSync, rmSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ROUTES, matchesRegistryPath } from "../src/shared/routes.ts";
@@ -172,6 +172,10 @@ function versionClaims(pkgVersion: string, text: string, file: string): string[]
   return bad;
 }
 
+function currentReleaseHeadingMatches(pkgVersion: string, text: string): boolean {
+  return text.includes(`## Current release: Rainforce ${pkgVersion}`);
+}
+
 function versionSingleSource(): { files: number; pkg: string } {
   const pkgRaw = readFileSync(join(import.meta.dir, "..", "package.json"), "utf8");
   const pkg = (JSON.parse(pkgRaw) as { version: string }).version || "";
@@ -180,23 +184,20 @@ function versionSingleSource(): { files: number; pkg: string } {
     join(repoRoot, "README.md"),
     join(import.meta.dir, "..", "README.md"),
     join(import.meta.dir, "..", "docs", "ACCEPTANCE.md"),
-    join(repoRoot, "docs", "redesign", "RELEASE.md"),
   ];
-  const releaseDir = join(repoRoot, "docs", "redesign");
-  for (const name of readdirSync(releaseDir)) {
-    if (/^RELEASE-\d+\.\d+\.\d+\.md$/.test(name)) {
-      failures.push(`release docs: obsolete versioned note remains at docs/redesign/${name}`);
-    }
+  if (existsSync(join(repoRoot, "docs", "redesign"))) {
+    failures.push("release docs: keep current release information in the root README, not docs/redesign");
+  }
+  const rootReadmePath = join(repoRoot, "README.md");
+  const rootReadme = readFileSync(rootReadmePath, "utf8");
+  if (!currentReleaseHeadingMatches(pkg, rootReadme)) {
+    failures.push(`README.md: current release heading must match package.json version ${pkg}`);
   }
   let files = 0;
   for (const f of docFiles) {
     let text: string;
     try { text = readFileSync(f, "utf8"); } catch { continue; }
     files++;
-    if (f === join(repoRoot, "docs", "redesign", "RELEASE.md") &&
-        !text.startsWith(`# Rainforce ${pkg} - Release notes`)) {
-      failures.push(`release docs: current note must match package version ${pkg}`);
-    }
     failures.push(...versionClaims(pkg, text, f.replace(repoRoot + "/", "")));
   }
   return { files, pkg };
@@ -284,6 +285,9 @@ if (inventoryFixtureDrift.length === 0) failures.push("self-test: the inventory 
 const version = versionSingleSource();
 const versionFixture = versionClaims(version.pkg, "The current package version is 9.9.9.", "fixture.md");
 if (versionFixture.length === 0) failures.push("self-test: the version drift fixture was NOT detected — the version gate is broken");
+if (currentReleaseHeadingMatches(version.pkg, "## Current release: Rainforce 9.9.9")) {
+  failures.push("self-test: the README release-heading drift fixture was NOT detected — the release gate is broken");
+}
 
 // Gate 4: token contrast (WCAG 2.2 AA).
 const contrast = tokenContrast();
@@ -297,4 +301,4 @@ if (failures.length) {
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
-console.log(`Consistency check passed: ${scenarios} emitter scenarios, ${routes.length} emitted routes (incl. fallbacks) inside the ${ROUTES.length}-route registry (drift fixture verified caught); inventory re-derived (${inventory.actual.topics} topics, ${inventory.actual.questions} questions, ${inventory.actual.vocabulary} vocabulary, ${inventory.actual["ielts-missions"]} IELTS missions, ${inventory.actual["policy-entries"]} policy rows — data modules agree, docs marker agrees, drift fixture verified caught); version single-source (${version.files} docs scanned, ${version.pkg}); ${contrast.pairs} token pairs computed ≥4.5:1 (WCAG 2.2 AA, self-test verified caught).`);
+console.log(`Consistency check passed: ${scenarios} emitter scenarios, ${routes.length} emitted routes (incl. fallbacks) inside the ${ROUTES.length}-route registry (drift fixture verified caught); inventory re-derived (${inventory.actual.topics} topics, ${inventory.actual.questions} questions, ${inventory.actual.vocabulary} vocabulary, ${inventory.actual["ielts-missions"]} IELTS missions, ${inventory.actual["policy-entries"]} policy rows — data modules agree, docs marker agrees, drift fixture verified caught); version single-source (${version.files} docs scanned, ${version.pkg}, README heading drift fixture verified caught); ${contrast.pairs} token pairs computed ≥4.5:1 (WCAG 2.2 AA, self-test verified caught).`);

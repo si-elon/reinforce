@@ -76,7 +76,7 @@ function applyV3(db: any) {
 }
 
 function applyV4(db: any, dbPath: string) {
-  // Version 4 (Rainforce 2.0): all additive. See docs/redesign/data-architecture.md §2.
+  // Version 4 (Rainforce 2.0): all additive.
   db.exec(`
     CREATE TABLE IF NOT EXISTS content_packs (
       pack_id TEXT PRIMARY KEY,
