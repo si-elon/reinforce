@@ -51,7 +51,7 @@ const before = snapshot();
 // Boot the server as a separate process against the seeded database.
 const child = spawn(process.execPath, ["run", "server/index.ts"], {
   cwd: process.cwd(),
-  env: { ...process.env, RAINFORCE_DB_PATH: dbPath, PORT: String(port), HOST: "127.0.0.1", APP_PASSWORD: "" },
+  env: { ...process.env, RAINFORCE_DB_PATH: dbPath, PORT: String(port) },
   stdio: ["ignore", "ignore", "pipe"],
 });
 let ok = false;

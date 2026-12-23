@@ -1,11 +1,8 @@
 // Rainforce server — composition root.
 // Boot order: open DB -> base schema -> migrations (v4 + pre-upgrade backup)
 // -> content packs (version-gated) -> route normalization -> serve.
-// Loopback is the default; non-loopback binds require a password.
-// CSP/nosniff/no-referrer headers and the path-traversal guard remain enabled.
-import { timingSafeEqual } from "node:crypto";
-import { Buffer } from "node:buffer";
-import { isIP } from "node:net";
+// The loopback-only security model is preserved byte-for-byte: bind 127.0.0.1,
+// exact CSP/nosniff/no-referrer headers, path-traversal guard.
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,19 +16,7 @@ import { ensureSessionLinks } from "./domain/sessions.ts";
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const PUBLIC = join(ROOT, "public");
 const PORT = Number(process.env.PORT || 4173);
-const HOST = process.env.HOST || "127.0.0.1";
-const APP_PASSWORD = process.env.APP_PASSWORD || "";
-const isLoopbackHost = (host: string) =>
-  host.toLowerCase() === "localhost" ||
-  (isIP(host) === 4 && host.split(".")[0] === "127") ||
-  host === "::1" ||
-  host === "0:0:0:0:0:0:0:1";
-const hosted = !isLoopbackHost(HOST);
-
-if (hosted && !APP_PASSWORD) {
-  console.error("APP_PASSWORD must be set when HOST is not a loopback address.");
-  process.exit(1);
-}
+const HOST = "127.0.0.1";
 
 const { db, dbPath } = await openDatabase();
 ensureBaseSchema(db);
@@ -41,7 +26,7 @@ ensureSessionLinks(db);
 const contentResult = loadContent(db);
 if (contentResult.seeded.length) console.log(`Content packs installed: ${contentResult.seeded.join(", ")}`);
 normalizeLegacyRouteState(db);
-const router = buildRouter(db, dbPath, hosted);
+const router = buildRouter(db, dbPath);
 
 const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
@@ -53,23 +38,6 @@ const mime:Record<string,string>={".html":"text/html; charset=utf-8",".js":"text
 
 async function fetchHandler(req:Request):Promise<Response> {
   const url=new URL(req.url);
-  const healthRequest = req.method === "GET" && url.pathname === "/api/health";
-  if (APP_PASSWORD && !healthRequest && !isAuthorized(req)) {
-    return new Response("Authentication required.", {
-      status: 401,
-      headers: {
-        "www-authenticate": 'Basic realm="Rainforce", charset="UTF-8"',
-        "cache-control": "no-store",
-        ...SECURITY_HEADERS,
-      },
-    });
-  }
-  if (["POST", "PATCH", "PUT", "DELETE"].includes(req.method) && !hasMatchingOrigin(req)) {
-    return new Response("Origin does not match the request host.", {
-      status: 403,
-      headers: { "cache-control": "no-store", ...SECURITY_HEADERS },
-    });
-  }
   if(url.pathname.startsWith("/api/")) {
     try {
       const matched = router.match(req.method, url.pathname);
@@ -102,29 +70,5 @@ async function fetchHandler(req:Request):Promise<Response> {
 const json404 = () => new Response(JSON.stringify({error:"API endpoint not found."}),{status:404,headers:{"content-type":"application/json; charset=utf-8"}});
 
 Bun.serve({hostname:HOST,port:PORT,fetch:fetchHandler});
-console.log(`Rainforce listening on ${HOST}:${PORT} (Bun)`);
-if (!hosted) console.log(`Database: ${dbPath}`);
-
-function isAuthorized(req: Request): boolean {
-  const match = req.headers.get("authorization")?.match(/^Basic\s+([A-Za-z0-9+/]+={0,2})$/i);
-  if (!match) return false;
-  const credentials = Buffer.from(match[1], "base64").toString("utf8");
-  const separator = credentials.indexOf(":");
-  if (separator < 0) return false;
-  const supplied = Buffer.from(credentials.slice(separator + 1));
-  const expected = Buffer.from(APP_PASSWORD);
-  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
-}
-
-function hasMatchingOrigin(req: Request): boolean {
-  const origin = req.headers.get("origin");
-  if (!origin) return false;
-  try {
-    const parsed = new URL(origin);
-    const requestHost = req.headers.get("host") || new URL(req.url).host;
-    return (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-      parsed.host.toLowerCase() === requestHost.toLowerCase();
-  } catch {
-    return false;
-  }
-}
+console.log(`Rainforce listening at http://${HOST}:${PORT} (Bun)`);
+console.log(`Database: ${dbPath}`);

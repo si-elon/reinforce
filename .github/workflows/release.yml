@@ -17,25 +17,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22.19.0"
-          cache: npm
-          cache-dependency-path: rainforce/package-lock.json
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - name: Install Node/Workers build dependencies
-        working-directory: rainforce
-        run: npm ci
       - name: Validate installer scripts
         run: bash -n scripts/install.sh scripts/uninstall.sh rainforce/scripts/install-from-source.sh rainforce/scripts/uninstall.sh
       - name: Build and verify Rainforce
         working-directory: rainforce
-        run: |
-          npm run build:cloudflare
-          npm run test:worker
-          ./scripts/test.sh
+        run: ./scripts/test.sh
       - name: Verify README release summary matches package version
         run: |
           cd rainforce
@@ -48,7 +37,7 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           mkdir -p dist
-          tar --exclude=./node_modules --exclude=./.wrangler --exclude=./.dev.vars -cJf dist/Rainforce.tar.xz -C rainforce .
+          tar -cJf dist/Rainforce.tar.xz -C rainforce .
           sha256sum dist/Rainforce.tar.xz | awk '{print $1}' > dist/Rainforce.tar.xz.sha256
       - name: Publish GitHub Release
         env:

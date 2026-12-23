@@ -14,10 +14,6 @@ import { CAMPAIGN } from "../../../data/plan.ts";
 
 const preview = signal<any>(null);
 const busy = signal(false);
-const localToday = () => {
-  const date = new Date();
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-};
 export function DataPage() {
   const doExport = async () => {
     const res = await fetch("/api/export");
@@ -91,11 +87,10 @@ export function InspectPage() {
   const s = cachedSignal("data-inspect", async (sg: any) => { sg.value = { loading: false, data: await apiGet("/api/data/inspect") }; });
   if (s.value.loading) return Skeleton({ lines: 6 });
   const d = s.value.data;
-  const cloudflareManaged = d.integrity === "managed by Cloudflare";
   return html`<div class="stack" style=${"gap:24px"}>
     <nav class="crumbs"><a href="/data">Data</a><span class="sep">/</span><span>Inspect</span></nav>
     <div class="page-head"><div><span class="kicker">Integrity</span><h1 style=${"font-size:24px"}>Database inspection</h1></div>
-      <${Badge} variant=${d.integrity === "ok" ? "success" : cloudflareManaged ? "warning" : "danger"}>${cloudflareManaged ? "storage health" : "integrity_check"}: ${d.integrity}<//></div>
+      <${Badge} variant=${d.integrity === "ok" ? "success" : "danger"}>integrity_check: ${d.integrity}<//></div>
     <div class="grid-4">
       <${StatCard} label="Schema version" value=${d.schemaVersion} icon="database" />
       <${StatCard} label="DB size" value=${(d.dbSizeBytes / 1024).toFixed(1)} unit="KB" icon="database" />
@@ -153,7 +148,7 @@ function BaselineCard() {
   if (baselineForm.value === null || baselineForm.value._b !== d) {
     baselineForm.value = {
       total: b?.total ?? "", rw: b?.rw ?? "", math: b?.math ?? "",
-      source: b?.source || "bluebook", date: b?.at || localToday(), _b: d,
+      source: b?.source || "bluebook", date: b?.at || new Date().toISOString().slice(0, 10), _b: d,
     };
   }
   const form = baselineForm;
@@ -208,7 +203,7 @@ export function SettingsPage() {
     <//>
     <${Card}><span class="kicker">About</span><h3>Rainforce ${APP_VERSION}</h3>
       <div class="stack xs muted" style=${"gap:4px;margin-top:8px"}>
-        <div>Private by default: loopback locally; hosted access requires a password; no telemetry.</div>
+        <div>Local-first: binds 127.0.0.1 only; no cloud, no telemetry.</div>
         <div>Database: rainforce.sqlite — schema version lives in the Inspect view (single source).</div>
         <div>Honest boundaries: original SAT-style items (not College Board); IELTS bands are manually assessed.</div>
       </div>

@@ -1,4 +1,4 @@
-# Acceptance test record — Rainforce 2.1.6.7
+# Acceptance test record — Rainforce 2.1.6.3
 
 Run `./scripts/test.sh` in this directory. The script builds the client bundle,
 exercises the previous-installation → Rainforce database migration on an
@@ -7,10 +7,6 @@ isolated WAL database, and runs the Bun-native acceptance suite
 consistency gate (`bun run scripts/consistency-check.ts`) — the numbers in the
 marker are checked against the data modules and a freshly seeded fixture
 database, so docs cannot drift from content silently.
-
-Cloudflare Worker behavior is covered separately by `npm run test:worker`,
-which runs the Worker bundle in Miniflare with SQLite Durable Object and R2
-bindings.
 
 <!-- inventory: topics=26 questions=111 vocabulary=380 ielts-missions=17 policy-entries=18 -->
 

@@ -4,7 +4,6 @@
 import { now } from "../http/respond.ts";
 import { topicRows } from "./learning.ts";
 import { MOCK_SOURCES } from "./resources.ts";
-import { dateInConfiguredTimeZone } from "./dates.ts";
 
 const all = (db:any, sql:string,...args:any[]) => db.prepare(sql).all(...args);
 const get = (db:any, sql:string,...args:any[]) => db.prepare(sql).get(...args);
@@ -18,10 +17,10 @@ export const stats = (db: any) => {
   const mocks = all(db,"SELECT id,planned_day,test_date,rw_score,math_score,total_score,domain_results_json,notes,submitted_at FROM mock_tests ORDER BY id");
   const due = all(db,"SELECT r.topic_id,t.title,t.subject,t.domain,r.next_due,r.interval_days FROM revision_queue r JOIN topics t ON t.id=r.topic_id WHERE r.next_due<=? ORDER BY r.next_due",now());
   const vocabDue = get(db,"SELECT COUNT(*) AS count FROM vocabulary WHERE next_review IS NOT NULL AND next_review<=?",now());
-  const attemptGroups = all(db,`SELECT date(a.created_at,'localtime') AS date,t.id AS topic_id,t.title,t.subject,t.domain,q.difficulty,a.mode,
+  const attemptGroups = all(db,`SELECT substr(a.created_at,1,10) AS date,t.id AS topic_id,t.title,t.subject,t.domain,q.difficulty,a.mode,
     COUNT(*) AS attempts,SUM(a.correct) AS correct,ROUND(100.0*SUM(a.correct)/COUNT(*),1) AS accuracy
     FROM attempts a JOIN questions q ON q.id=a.question_id JOIN topics t ON t.id=a.topic_id
-    GROUP BY date(a.created_at,'localtime'),t.id,q.difficulty,a.mode ORDER BY date DESC,t.subject,t.title LIMIT 1000`);
+    GROUP BY substr(a.created_at,1,10),t.id,q.difficulty,a.mode ORDER BY date DESC,t.subject,t.title LIMIT 1000`);
   return {
     tasks:{total:Number(taskCounts?.total||0),completed:Number(taskCounts?.completed||0)},
     attempts:{total:Number(attempts?.total||0),correct:Number(attempts?.correct||0),accuracy:attempts?.total?Math.round(100*attempts.correct/attempts.total):null},
@@ -33,7 +32,7 @@ export const stats = (db: any) => {
 
 export const legacyAnalytics = (db: any) => ({
   stats: stats(db), topics: topicRows(db),
-  attemptsByDay: all(db,"SELECT date(created_at,'localtime') AS date,COUNT(*) AS attempts,SUM(correct) AS correct FROM attempts GROUP BY date(created_at,'localtime') ORDER BY date"),
+  attemptsByDay: all(db,"SELECT substr(created_at,1,10) AS date,COUNT(*) AS attempts,SUM(correct) AS correct FROM attempts GROUP BY substr(created_at,1,10) ORDER BY date"),
   attemptsBySubject: all(db,`SELECT t.subject,COUNT(a.id) AS attempts,SUM(a.correct) AS correct FROM attempts a JOIN topics t ON t.id=a.topic_id GROUP BY t.subject`),
 });
 
@@ -58,8 +57,8 @@ export const summary = (db: any) => {
 };
 
 const activeDayCount = (db: any) => {
-  const days = new Set((all(db, "SELECT DISTINCT date(created_at,'localtime') AS d FROM attempts") as any[]).map((r) => r.d));
-  const key = dateInConfiguredTimeZone;
+  const days = new Set((all(db, "SELECT DISTINCT substr(created_at,1,10) AS d FROM attempts") as any[]).map((r) => r.d));
+  const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const cursor = new Date();
   if (!days.has(key(cursor))) cursor.setDate(cursor.getDate() - 1); // a streak may end yesterday
   let streak = 0;
@@ -68,7 +67,7 @@ const activeDayCount = (db: any) => {
 };
 
 export const trend = (db: any) => {
-  const rows = all(db,`SELECT date(created_at,'localtime') AS date, COUNT(*) AS attempts, SUM(correct) AS correct,
+  const rows = all(db,`SELECT substr(created_at,1,10) AS date, COUNT(*) AS attempts, SUM(correct) AS correct,
     ROUND(100.0*SUM(correct)/COUNT(*),1) AS accuracy FROM attempts GROUP BY date ORDER BY date`) as any[];
   // 7-day rolling accuracy (n attached).
   const series = rows.map((r, i) => {
