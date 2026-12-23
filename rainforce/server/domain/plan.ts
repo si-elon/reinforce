@@ -2,6 +2,7 @@
 // The fixed 19-day calendar and campaign settings are immutable.
 import { readFileSync } from "node:fs";
 import { now } from "../http/respond.ts";
+import { calendarDaysBetween, dateInConfiguredTimeZone } from "./dates.ts";
 
 const START_DATE_DEFAULT = "2026-12-19";
 const EXAM_DATE_DEFAULT = "2027-01-06";
@@ -12,12 +13,12 @@ const EXAM_DATE_DEFAULT = "2027-01-06";
 // always agree. Read once at boot; the file does not change at runtime.
 export const APP_VERSION: string = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
-export const currentDay = (db: any): number => {
+export const currentDay = (db: any, at: Date = new Date()): number => {
   const row = db.prepare("SELECT start_date, exam_date FROM campaign WHERE id=1").get() as any;
-  const start = new Date(`${String(row?.start_date || START_DATE_DEFAULT)}T00:00:00Z`);
-  const end = new Date(`${String(row?.exam_date || EXAM_DATE_DEFAULT)}T00:00:00Z`);
-  const length = Math.max(1, Math.min(45, Math.floor((end.getTime() - start.getTime()) / 86400000) + 1));
-  const diff = Math.floor((new Date(new Date().toDateString()).getTime() - start.getTime()) / 86400000) + 1;
+  const start = String(row?.start_date || START_DATE_DEFAULT);
+  const end = String(row?.exam_date || EXAM_DATE_DEFAULT);
+  const length = Math.max(1, Math.min(45, calendarDaysBetween(start, end) + 1));
+  const diff = calendarDaysBetween(start, dateInConfiguredTimeZone(at)) + 1;
   return Math.max(1, Math.min(length, diff));
 };
 

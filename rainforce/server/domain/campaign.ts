@@ -7,6 +7,7 @@
 // date is self-reported (invariant I-11) — the UI labels it as such; the
 // server record time lives in campaign.updated_at.
 import { now } from "../http/respond.ts";
+import { calendarDaysBetween, dateInConfiguredTimeZone } from "./dates.ts";
 import { MOCK_SOURCES } from "./resources.ts";
 import { recordEvidence } from "./evidence.ts";
 
@@ -31,8 +32,9 @@ export const postureFor = (baseline: Baseline | null, settings: any) => {
   const target = Number(settings?.target_total || 0);
   if (!baseline || !target) return null;
   const gap = target - baseline.total;
-  const deadline = new Date(`${String(settings?.deadline || "")}T00:00:00`);
-  const daysLeft = Number.isNaN(deadline.getTime()) ? 1 : Math.max(1, Math.ceil((deadline.getTime() - new Date(new Date().toDateString()).getTime()) / 86400000));
+  const deadline = String(settings?.deadline || "");
+  const remaining = calendarDaysBetween(dateInConfiguredTimeZone(), deadline);
+  const daysLeft = Number.isNaN(remaining) ? 1 : Math.max(1, remaining);
   const gapPerDay = Math.round((gap / daysLeft) * 10) / 10;
   let label: string;
   let note: string | undefined;
@@ -58,7 +60,7 @@ export const validateBaseline = (body: any): string | null => {
   if (!DATE_RE.test(date)) return "Test date is required (YYYY-MM-DD).";
   const parsed = new Date(`${date}T00:00:00Z`);
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return "Test date is not a real calendar date.";
-  if (date > new Date().toISOString().slice(0, 10)) return "Test date cannot be in the future.";
+  if (date > dateInConfiguredTimeZone()) return "Test date cannot be in the future.";
   return null;
 };
 
