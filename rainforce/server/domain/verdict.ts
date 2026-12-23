@@ -14,7 +14,6 @@ import { readBaselineRow } from "./campaign.ts";
 import { currentDay } from "./plan.ts";
 import { trajectory } from "./ledger.ts";
 import { IELTS_MISSIONS } from "../../data/ielts.ts";
-import { dateInConfiguredTimeZone } from "./dates.ts";
 
 const all = (db: any, sql: string, ...args: any[]) => db.prepare(sql).all(...args);
 const get = (db: any, sql: string, ...args: any[]) => db.prepare(sql).get(...args);
@@ -28,7 +27,7 @@ export function verdictGate(db: any, manual: boolean): { allowed: boolean; reaso
   const day = currentDay(db);
   const settings = get(db, "SELECT * FROM settings WHERE id=1") as any;
   const deadline = String(settings?.deadline || "");
-  const todayIso = dateInConfiguredTimeZone();
+  const todayIso = new Date().toISOString().slice(0, 10);
   if (manual) return { allowed: true, reason: "manual verdict" };
   if (day >= 19) return { allowed: true, reason: "final campaign day" };
   if (deadline && todayIso >= deadline) return { allowed: true, reason: "campaign deadline reached" };

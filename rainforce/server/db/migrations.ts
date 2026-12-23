@@ -4,18 +4,19 @@
 // revision config extension point, supporting indexes, and FTS5 search with a
 // graceful LIKE fallback. Before v4 runs on an existing database, a one-time
 // pre-upgrade backup is taken (WAL checkpoint + copy + integrity check).
+import { copyFile, stat } from "node:fs/promises";
 import { now } from "./schema.ts";
 import { insertEvidenceRow, nextEvidenceSeq } from "../domain/evidence.ts";
 import { applyEvidenceProjection } from "../domain/projections.ts";
 
 const hasTable = (db:any, table:string) => Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table));
-const hasColumn = (db:any, table:string, column:string) =>
-  Boolean(db.prepare(`SELECT name FROM pragma_table_info(?) WHERE name=?`).get(table, column));
+const hasColumn = (db:any, table:string, column:string) => (db.prepare(`PRAGMA table_info(${table})`).all() as any[]).some((c) => c.name === column);
 
 function applyV2(db: any) {
   // Version 2 is additive: preserve SAT records, retire only the obsolete
   // generated drill rows, and add isolated IELTS assessment storage.
-  if (!hasColumn(db, "tasks", "active")) {
+  const taskColumns = db.prepare("PRAGMA table_info(tasks)").all();
+  if (!taskColumns.some((column:any) => column.name === "active")) {
     db.exec("ALTER TABLE tasks ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))");
   }
   db.exec(`
@@ -60,6 +61,7 @@ function applyV3(db: any) {
   // Version 3 completes the resource-tracking contract. Existing result rows
   // receive a default completed state; all columns are additive and safe on
   // v1/v2 databases.
+  const columns = db.prepare("PRAGMA table_info(ielts_assessments)").all();
   const additions:any[] = [
     ["resource_url", "TEXT"],
     ["book_edition", "TEXT"],
@@ -68,7 +70,7 @@ function applyV3(db: any) {
     ["completion_state", "TEXT NOT NULL DEFAULT 'completed' CHECK(completion_state IN ('planned','completed','reviewed'))"]
   ];
   for (const [name, declaration] of additions) {
-    if (!hasColumn(db, "ielts_assessments", name)) db.exec(`ALTER TABLE ielts_assessments ADD COLUMN ${name} ${declaration}`);
+    if (!columns.some((column:any) => column.name === name)) db.exec(`ALTER TABLE ielts_assessments ADD COLUMN ${name} ${declaration}`);
   }
   db.prepare("INSERT INTO schema_migrations(version,applied_at) VALUES(3,?)").run(now());
 }
@@ -160,7 +162,6 @@ export function ftsAvailable(db: any): boolean {
 // phase takes its own versioned backup; an existing safety copy is never
 // overwritten or deleted, so `.pre-2.0.bak` is untouched by later upgrades.
 async function preUpgradeBackup(db: any, dbPath: string, suffix: string) {
-  const { copyFile, stat } = await import("node:fs/promises");
   const backupPath = `${dbPath}.${suffix}`;
   try {
     await stat(backupPath);
@@ -384,8 +385,7 @@ function applyV6(db: any) {
   db.prepare("INSERT INTO schema_migrations(version,applied_at) VALUES(6,?)").run(now());
 }
 
-export async function applyMigrations(db: any, dbPath: string, options: { createBackups?: boolean } = {}): Promise<{ upgraded: boolean; backupPath: string | null }> {
-  const createBackups = options.createBackups !== false;
+export async function applyMigrations(db: any, dbPath: string): Promise<{ upgraded: boolean; backupPath: string | null }> {
   let upgraded = false;
   let backupPath: string | null = null;
   if (!db.prepare("SELECT version FROM schema_migrations WHERE version=2").get()) {
@@ -398,7 +398,7 @@ export async function applyMigrations(db: any, dbPath: string, options: { create
   }
   if (!db.prepare("SELECT version FROM schema_migrations WHERE version=4").get()) {
     // The one-time safety net before the 2.0 schema change.
-    if (createBackups) backupPath = await preUpgradeBackup(db, dbPath, "pre-2.0.bak");
+    backupPath = await preUpgradeBackup(db, dbPath, "pre-2.0.bak");
     db.transaction(() => applyV4(db, dbPath))();
     upgraded = true;
   }
@@ -409,19 +409,19 @@ export async function applyMigrations(db: any, dbPath: string, options: { create
   if (!db.prepare("SELECT version FROM schema_migrations WHERE version=6").get()) {
     // The one-time safety net before the 2.1.2 evidence-stream change
     // (data_model.md §3): versioned backup, never touching .pre-2.0.bak.
-    if (createBackups) backupPath = await preUpgradeBackup(db, dbPath, "pre-2.1.2.bak");
+    backupPath = await preUpgradeBackup(db, dbPath, "pre-2.1.2.bak");
     db.transaction(() => applyV6(db))();
     upgraded = true;
   }
   if (!db.prepare("SELECT version FROM schema_migrations WHERE version=7").get()) {
     // The one-time safety net before the 2.1.4 verdict-record change
     // (additive new table; existing databases keep every byte of data).
-    if (createBackups) backupPath = await preUpgradeBackup(db, dbPath, "pre-2.1.4.bak");
+    backupPath = await preUpgradeBackup(db, dbPath, "pre-2.1.4.bak");
     db.transaction(() => applyV7(db))();
     upgraded = true;
   }
   if (!db.prepare("SELECT version FROM schema_migrations WHERE version=8").get()) {
-    if (createBackups) backupPath = await preUpgradeBackup(db, dbPath, "pre-2.1.5.bak");
+    backupPath = await preUpgradeBackup(db, dbPath, "pre-2.1.5.bak");
     db.transaction(() => applyV8(db))();
     upgraded = true;
   }

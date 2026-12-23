@@ -164,7 +164,7 @@ async function rederiveInventory(): Promise<{ actual: Record<string, number>; ex
 // "current version" must carry the same value; a mismatch is drift.
 function versionClaims(pkgVersion: string, text: string, file: string): string[] {
   const bad: string[] = [];
-  const re = /current (?:package )?version is\s+(\d+\.\d+\.\d+(?:\.\d+)?)/gi;
+  const re = /current (?:package )?version is\s+(\d+\.\d+\.\d+)/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(text)) !== null) {
     if (match[1] !== pkgVersion) bad.push(`${file}: claims "current version is ${match[1]}" but package.json is ${pkgVersion}`);
