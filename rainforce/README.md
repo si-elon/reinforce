@@ -2,7 +2,7 @@
 
 A private, local-first Rainforce SAT + IELTS Academic learning application. It keeps SAT and IELTS Academic in one application, with guided IELTS lessons, fixed missions, official/partner external practice links, resource references, and manual assessment tracking alongside the existing SAT curriculum, vocabulary, revision, analytics, and local persistence. The 2.x engine line (the Mission Control re-conception build) has landed real learner-facing capability across its slices — score entry, baseline capture, honest timing, the daily ledger, the campaign verdict, and IELTS poka-yoke — with every existing study record preserved. The current package version is single-sourced in [`package.json`](package.json).
 
-## What is new in 1.6.4
+## What is new in 2.1.6.4
 
 - **Single-user hosting:** `HOST` defaults to `127.0.0.1`; non-loopback binds require `APP_PASSWORD`. Basic auth protects the app and APIs, with only `GET /api/health` public. State-changing requests also require a matching `Origin` host; `http` and `https` are treated equivalently for TLS-terminating proxies.
 - **Timezone-correct campaign dates:** campaign day, baseline dates, analytics day grouping, and Plan missed/today badges follow the configured timezone.

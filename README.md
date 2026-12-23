@@ -2,7 +2,7 @@
 
 Rainforce is a local-first SAT + IELTS Academic learning system for Linux desktops. Both learning tracks run in one application and one local database. The current package version is single-sourced in [`rainforce/package.json`](rainforce/package.json) — the build injects it into the app, and the CI consistency gate fails any doc that claims a different one.
 
-## Current release: Rainforce 1.6.4
+## Current release: Rainforce 2.1.6.4
 
 - Supports single-user hosting with optional HTTP Basic authentication, same-host Origin checks for writes, and a public, minimal health endpoint.
 - Keeps local installs loopback-only by default; binding to a non-loopback address requires `APP_PASSWORD`.
