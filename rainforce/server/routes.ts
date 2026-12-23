@@ -27,7 +27,7 @@ export function buildRouter(db: any, dbPath: string, hosted = false) {
 
   // ---- health + shell ------------------------------------------------------
   r.route("GET", "/api/health", () => {
-    const status = { ok: true, runtime: "bun" };
+    const status = { ok: true, runtime: db.isCloudflare ? "cloudflare-workers" : "bun" };
     if (hosted) return json(status);
     return json({ ...status, host: "127.0.0.1", dbPath,
       topicCount: Number((db.prepare("SELECT COUNT(*) AS n FROM topics").get() as any).n || 0),

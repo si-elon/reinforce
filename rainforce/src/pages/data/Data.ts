@@ -91,10 +91,11 @@ export function InspectPage() {
   const s = cachedSignal("data-inspect", async (sg: any) => { sg.value = { loading: false, data: await apiGet("/api/data/inspect") }; });
   if (s.value.loading) return Skeleton({ lines: 6 });
   const d = s.value.data;
+  const cloudflareManaged = d.integrity === "managed by Cloudflare";
   return html`<div class="stack" style=${"gap:24px"}>
     <nav class="crumbs"><a href="/data">Data</a><span class="sep">/</span><span>Inspect</span></nav>
     <div class="page-head"><div><span class="kicker">Integrity</span><h1 style=${"font-size:24px"}>Database inspection</h1></div>
-      <${Badge} variant=${d.integrity === "ok" ? "success" : "danger"}>integrity_check: ${d.integrity}<//></div>
+      <${Badge} variant=${d.integrity === "ok" ? "success" : cloudflareManaged ? "warning" : "danger"}>${cloudflareManaged ? "storage health" : "integrity_check"}: ${d.integrity}<//></div>
     <div class="grid-4">
       <${StatCard} label="Schema version" value=${d.schemaVersion} icon="database" />
       <${StatCard} label="DB size" value=${(d.dbSizeBytes / 1024).toFixed(1)} unit="KB" icon="database" />

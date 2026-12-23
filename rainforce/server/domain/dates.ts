@@ -1,6 +1,15 @@
+let configuredTimeZone = "";
+
+export function setConfiguredTimeZone(timeZone: string): void {
+  configuredTimeZone = timeZone;
+}
+
 export function dateInConfiguredTimeZone(date: Date = new Date()): string {
+  const runtimeTimeZone = configuredTimeZone ||
+    (globalThis as typeof globalThis & { process?: { env?: { TZ?: string } } }).process?.env?.TZ ||
+    "";
   const parts = new Intl.DateTimeFormat("en-US", {
-    ...(process.env.TZ ? { timeZone: process.env.TZ } : {}),
+    ...(runtimeTimeZone ? { timeZone: runtimeTimeZone } : {}),
     year: "numeric",
     month: "2-digit",
     day: "2-digit",

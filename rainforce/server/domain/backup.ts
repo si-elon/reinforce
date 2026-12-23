@@ -159,10 +159,9 @@ export const inspect = async (db: any, dbPath: string, fts: boolean) => {
   const tables = ["days","topics","tasks","lessons","questions","attempts","mastery","vocabulary","vocabulary_reviews","revision_queue","mock_tests","resources","desmos_lessons","app_state","settings","ielts_assessments","ielts_assessment_scores","ielts_criterion_scores","content_packs","campaign","practice_sessions","session_attempts","skill_state","error_events","tribunal_items","gate_runs","block_runs","daily_logs","external_practice_logs","evidence","policy_entries","day_plan_snapshots","verdicts"];
   const counts: Record<string, number> = {};
   for (const t of tables) counts[t] = Number((get(db,`SELECT COUNT(*) AS n FROM ${t}`) as any).n || 0);
-  const integrity = get(db,"PRAGMA integrity_check") as any;
+  const integrity = db.isCloudflare ? "managed by Cloudflare" : Object.values(get(db,"PRAGMA integrity_check") as any ?? {})[0];
   const schemaVersion = Number((get(db,"SELECT MAX(version) AS v FROM schema_migrations") as any).v || 1);
   const packs = Object.fromEntries((all(db,"SELECT pack_id, version FROM content_packs") as any[]).map((p) => [p.pack_id, p.version]));
-  const { stat } = await import("node:fs/promises");
-  const size = await stat(dbPath).then((s) => s.size).catch(() => null);
-  return { counts, integrity: Object.values(integrity ?? {})[0], schemaVersion, packs, dbSizeBytes: size, ftsAvailable: fts, ftsMode: fts ? "fts5" : "like-fallback" };
+  const size = db.isCloudflare ? Number(db.databaseSize) : await import("node:fs/promises").then(({ stat }) => stat(dbPath)).then((s) => s.size).catch(() => null);
+  return { counts, integrity, schemaVersion, packs, dbSizeBytes: size, ftsAvailable: fts, ftsMode: fts ? "fts5" : "like-fallback" };
 };

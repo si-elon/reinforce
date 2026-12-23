@@ -1,21 +1,34 @@
 {
   "name": "rainforce",
-  "version": "2.1.6.4",
+  "version": "2.1.7",
   "private": true,
   "type": "module",
-  "description": "Rainforce local-first SAT and IELTS Academic learning system.",
+  "description": "Rainforce single-user SAT and IELTS Academic learning system for desktop and Cloudflare Workers.",
   "scripts": {
     "build": "bun run scripts/build.ts",
+    "build:cloudflare": "node scripts/build.mjs && wrangler deploy --dry-run",
     "start": "bun run server/index.ts",
     "dev": "bun --watch server/index.ts",
-    "test": "bash scripts/test.sh"
+    "test": "npm run test:worker && bash scripts/test.sh",
+    "cf:dev": "wrangler dev",
+    "cf:deploy": "npm run build:cloudflare && wrangler deploy",
+    "test:worker": "vitest run --config vitest.config.ts"
   },
   "engines": {
-    "bun": ">=1.2.0"
+    "node": ">=22.19.0"
   },
   "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261217.1",
     "@preact/signals": "^2.11.4",
+    "esbuild": "^0.28.2",
     "htm": "^3.1.1",
-    "preact": "^11.3.0"
+    "preact": "^11.3.0",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.177.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261217.1": true
   }
 }
