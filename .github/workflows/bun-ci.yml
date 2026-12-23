@@ -1,4 +1,4 @@
-name: Bun CI
+name: Rainforce CI
 
 on:
   pull_request:
@@ -21,9 +21,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+          cache: npm
+          cache-dependency-path: rainforce/package-lock.json
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+      - name: Install Node/Workers build dependencies
+        working-directory: rainforce
+        run: npm ci
       - name: Route registry consistency gate (ULTRA S0)
         run: |
           cd rainforce
@@ -32,8 +40,9 @@ jobs:
         run: |
           cd rainforce
           bun run scripts/zero-writes-check.ts
-      - name: Build and test using Bun
+      - name: Build and test local and Cloudflare runtimes
         run: |
           cd rainforce
-          bun run build
+          npm run build:cloudflare
+          npm run test:worker
           ./scripts/test.sh

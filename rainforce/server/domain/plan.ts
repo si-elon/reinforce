@@ -1,6 +1,6 @@
 // Plan engine: campaign days/tasks/current-day/campaign configuration.
 // The fixed 19-day calendar and campaign settings are immutable.
-import { readFileSync } from "node:fs";
+import packageJson from "../../package.json";
 import { now } from "../http/respond.ts";
 import { calendarDaysBetween, dateInConfiguredTimeZone } from "./dates.ts";
 
@@ -11,7 +11,7 @@ const EXAM_DATE_DEFAULT = "2027-01-06";
 // is written. The client bundle gets the same value injected at build time
 // (scripts/build.ts), so bootstrap, Settings About, and the AppShell footer
 // always agree. Read once at boot; the file does not change at runtime.
-export const APP_VERSION: string = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
+export const APP_VERSION: string = packageJson.version;
 
 export const currentDay = (db: any, at: Date = new Date()): number => {
   const row = db.prepare("SELECT start_date, exam_date FROM campaign WHERE id=1").get() as any;

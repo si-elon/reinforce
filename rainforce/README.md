@@ -1,8 +1,13 @@
 # Rainforce Unified Study System
 
-A private, local-first Rainforce SAT + IELTS Academic learning application. It keeps SAT and IELTS Academic in one application, with guided IELTS lessons, fixed missions, official/partner external practice links, resource references, and manual assessment tracking alongside the existing SAT curriculum, vocabulary, revision, analytics, and local persistence. The 2.x engine line (the Mission Control re-conception build) has landed real learner-facing capability across its slices — score entry, baseline capture, honest timing, the daily ledger, the campaign verdict, and IELTS poka-yoke — with every existing study record preserved. The current package version is single-sourced in [`package.json`](package.json).
+A private, single-user Rainforce SAT + IELTS Academic learning application. It keeps SAT and IELTS Academic in one application, with guided IELTS lessons, fixed missions, official/partner external practice links, resource references, and manual assessment tracking alongside the existing SAT curriculum, vocabulary, revision, analytics, and persistent storage. The 2.x engine line (the Mission Control re-conception build) has landed real learner-facing capability across its slices — score entry, baseline capture, honest timing, the daily ledger, the campaign verdict, and IELTS poka-yoke — with every existing study record preserved. The current package version is single-sourced in [`package.json`](package.json).
 
-## What is new in 2.1.6.4
+## What is new in 2.1.7
+
+- **Cloudflare Workers hosting:** Cloudflare serves the same-origin frontend and API; the synchronous domain layer runs against a single SQLite-backed Durable Object. Cloudflare Workers uses Node.js, not Bun.
+- **Private by default:** HTTP Basic auth protects pages, PWA assets, and APIs; only `GET /api/health` is public. Write requests require a matching Origin host. The public Worker domain is disabled until you intentionally configure a route.
+- **Durable backups:** a scheduled Worker exports a daily JSON backup into a private R2 bucket and writes an additional weekly snapshot on Sundays.
+- **Local-to-cloud migration:** export a JSON backup from the current app, then import it from Data after the protected Cloudflare app is available.
 
 - **Single-user hosting:** `HOST` defaults to `127.0.0.1`; non-loopback binds require `APP_PASSWORD`. Basic auth protects the app and APIs, with only `GET /api/health` public. State-changing requests also require a matching `Origin` host; `http` and `https` are treated equivalently for TLS-terminating proxies.
 - **Timezone-correct campaign dates:** campaign day, baseline dates, analytics day grouping, and Plan missed/today badges follow the configured timezone.
@@ -52,8 +57,8 @@ A private, local-first Rainforce SAT + IELTS Academic learning application. It k
 - **Separate score scales:** SAT mock records remain on the 200–800 section scale; IELTS records remain on the 0–9 band scale. They are never combined.
 - **One fixed calendar:** the campaign runs December 19, 2026–January 6, 2027. Day 8 and Day 15 are SAT checkpoints, Day 12 is the IELTS full mock, and Day 19 is the taper. Daily work totals 8 hours/480 minutes, with a 1590 SAT target (790 R&W + 800 Math), 1580 acceptable, and 1600 stretch. Past missions are not carried forward.
 - **Progress:** task completion, question attempts, topic status, spaced-revision queue, vocabulary retrieval, and mock history.
-- **Persistence:** SQLite is the source of truth. Browser storage is not used as the primary database. The last route and selected day are saved to SQLite.
-- **Privacy:** no account, cloud sync, analytics trackers, ads, or third-party runtime APIs. External learning resources open only when selected.
+- **Persistence:** SQLite is the source of truth. Local installs store it on disk; Cloudflare stores it in the private SQLite Durable Object. Browser storage is not used as the primary database.
+- **Privacy:** no analytics trackers, ads, or third-party runtime APIs. Cloudflare R2 backups are private; external learning resources open only when selected.
 
 ## Important date note
 
@@ -64,13 +69,61 @@ The app does not claim that College Board's public 2026–27 weekend calendar ve
 ## Requirements
 
 - Omarchy Linux / Arch-based Linux, or another Linux desktop.
-- Bun 1.2 or newer.
+- Bun 1.2 or newer for the existing local desktop server and acceptance suite.
+- Node.js 22.19 or newer and npm for builds, Cloudflare Workers development, and deployment.
 - systemd user session.
 - A modern desktop browser.
 
-The server binds to `127.0.0.1` by default, on port `4173`. Local installs remain unauthenticated unless `APP_PASSWORD` is set. To host it, set a non-loopback `HOST` and a non-empty `APP_PASSWORD`; otherwise startup is refused. Basic auth protects pages and APIs except `GET /api/health`, and write requests with a missing or mismatched `Origin` are rejected. The public health response omits the database path and bind host.
+The local desktop server still binds to `127.0.0.1` by default on port `4173`. For a private Cloudflare deployment, follow the instructions below; `HOST` is not used by Workers.
 
-For a single-user Railway deployment, use `rainforce/` as the root directory, run `bun run build` at build time and `bun run start` at runtime, mount a persistent volume at `/data`, and set `HOST=0.0.0.0`, `XDG_DATA_HOME=/data`, `TZ` to the learner's timezone, and a private `APP_PASSWORD`. The database is stored at `/data/rainforce/rainforce.sqlite`. Set `/api/health` as the healthcheck path. The app does not configure platform volume backups or public domains; set those only after deployment and auth are verified.
+## Cloudflare Workers deployment
+
+The Cloudflare deployment uses one Worker, one named SQLite-backed Durable Object (`primary`), and a private R2 bucket. Pages and APIs share one origin, and the same Worker enforces password auth before forwarding API requests or serving static assets. Workers Static Assets are used instead of Pages so authentication and SPA fallback stay in the same request path. The Durable Object was chosen over D1 because Rainforce's domain layer relies on synchronous SQLite queries and transactions; the single-user workload also fits one strongly consistent object. It is designed for one user, not multiple accounts or high concurrency. Workers Paid is required for the configured 30-second CPU allowance and Durable Object SQLite usage; check current Cloudflare pricing before deploying.
+
+1. Create the private R2 bucket and install the app's build tools:
+
+   ```sh
+   cd rainforce
+   npm ci
+   npx wrangler r2 bucket create rainforce-backups
+   ```
+
+2. Set `TZ` in `wrangler.toml` to the learner's IANA timezone. Store the password as a Worker secret; do not put it in `wrangler.toml` or commit it:
+
+   ```sh
+   npx wrangler secret put APP_PASSWORD
+   ```
+
+   Wrangler prompts for the value without requiring it to be placed in shell history. Local `wrangler dev` uses a private, ignored `.dev.vars` file containing `APP_PASSWORD=<your-password>`.
+
+3. Build and deploy the Worker. `workers_dev = false` prevents a public `workers.dev` route from being created automatically:
+
+   ```sh
+   npm run build:cloudflare
+   npx wrangler deploy
+   ```
+
+   The deploy provisions the SQLite Durable Object namespace and binds the private R2 bucket. The first request initializes the schema and seeds the bundled content. `APP_PASSWORD` must be set or the Worker returns `503`, including for health checks. `GET /api/health` is public once the secret is configured; all pages, PWA assets, and other APIs require Basic auth.
+
+4. Before adding a custom domain or route, run `npm run test:worker`, then use `npx wrangler dev --remote` for a private preview of the deployed Worker. Check that unauthenticated access returns `401` and that the authenticated request succeeds:
+
+   ```sh
+   curl -i http://localhost:8787/
+   curl -i --user rainforce http://localhost:8787/
+   ```
+
+   The second command prompts for the password. Only after verifying these responses should you add a public Cloudflare route/domain in the dashboard.
+
+5. To migrate existing progress, use **Data → Export backup** in the current app. After the Cloudflare app is reachable behind auth, open **Data → Import** and select that JSON file. The Worker seeds its content automatically; import restores learner progress.
+
+Daily backups are written at 02:00 UTC to `daily/YYYY-MM-DD.json`; a second `weekly/YYYY-MM-DD.json` snapshot is written on Sundays. The bucket remains private. To expire daily copies after 35 days and weekly copies after a year, configure R2 lifecycle policies:
+
+```sh
+npx wrangler r2 bucket lifecycle add rainforce-backups daily-35-days daily/ --expire-days 35
+npx wrangler r2 bucket lifecycle add rainforce-backups weekly-365-days weekly/ --expire-days 365
+```
+
+Inspect and restore backups from R2 with Wrangler and **Data → Import**. The Data inspector reports database size from Durable Object storage and correctly indicates that raw SQLite integrity checks are managed by Cloudflare rather than exposed by the Worker SQL API.
 
 ## One-command install on supported Linux desktops
 
@@ -141,13 +194,25 @@ Run directly:
 bun run server/index.ts
 ```
 
-Run the Bun-native acceptance smoke tests (Bun 1.2+ is required; no Node.js installation or external npm packages are needed):
+Build and validate the Cloudflare Worker without Bun:
+
+```bash
+npm run build:cloudflare
+```
+
+Run Cloudflare Worker runtime/auth tests:
+
+```bash
+npm run test:worker
+```
+
+Run the local desktop migration and acceptance suite (Bun 1.2+):
 
 ```bash
 ./scripts/test.sh
 ```
 
-The server and acceptance tests run on Bun only. The backend uses `Bun.serve` and `bun:sqlite`; it does not include a Node.js server or SQLite fallback. Tests launch isolated Bun server processes and exercise migration, persistence, API, and IELTS integration behavior.
+The Cloudflare runtime and its build use Workers, Durable Object SQLite, Node.js, and npm, with no Bun runtime. Bun remains only for the existing standalone desktop server and its migration/acceptance tooling.
 
 ## Limitations stated plainly
 
@@ -156,16 +221,16 @@ The server and acceptance tests run on Bun only. The backend uses `Bun.serve` an
 - The timed module simulator uses the official question count and module time, but its questions are app-authored and fixed-pool. It is not an adaptive second module.
 - The supplied Google Drive folder could not be opened through available browser access. No claims are made about its contents. A ZIP export or the relevant files are needed to inspect it.
 - The sample HTML described in the prompt was not attached. The build therefore uses the master prompt and the verified resource links, not an absent sample design.
-- Legacy version 1 JSON backups do not contain IELTS records. Version 2 backups include the complete SAT + IELTS study record; version 3 additionally carries practice sessions and SRS state. All remain fully local.
-- Offline service-worker caching keeps the application shell and previously loaded GET content available where the browser supports it. Writes require the local server to be running; failed writes are displayed rather than silently accepted.
+- Legacy version 1 JSON backups do not contain IELTS records. Version 2 backups include the complete SAT + IELTS study record; version 3 additionally carries practice sessions and SRS state. Local backups remain on disk; Cloudflare backups are stored in the private R2 bucket.
+- Offline service-worker caching keeps the application shell and previously loaded GET content available where the browser supports it. Hosted static assets and API requests remain protected by Basic auth; failed writes are displayed rather than silently accepted.
 - Application startup and the systemd unit are documented and generated by the installer, but this build environment is not the learner's Omarchy machine. The service must be installed and smoke-tested on that machine once copied there.
 
 ## Architecture
 
-- TypeScript sources; Bun runtime.
-- Built-in `Bun.serve` HTTP server and `bun:sqlite` database driver; Bun is the only supported server and test runtime.
-- No third-party runtime dependencies.
+- TypeScript sources; Cloudflare Workers runtime for hosted deployments and Bun runtime for the local desktop server.
+- Hosted requests run through a Cloudflare Worker and one SQLite-backed Durable Object; local requests use `Bun.serve` and `bun:sqlite`.
+- No third-party runtime API dependencies; Cloudflare hosting uses platform Workers, Durable Objects, and R2 bindings.
 - History API routing with direct deep-link fallback to `index.html`.
 - Normalized SQLite tables for settings, days, topics, lessons, tasks, questions, attempts, mastery evidence, vocabulary, review history, revision queue, SAT mock results, IELTS assessment headers/component bands/criterion bands, resources, and app state.
 - Static IELTS curriculum source data in `data/ielts.ts`: eight pillars, 64 mapped reference actions, concise module lessons, fixed mission references, and a curated resource catalogue.
-- Service worker caches app shell and successful GET responses. No remote runtime dependency is required for authored lessons or the local database.
+- Service worker caches app shell and successful GET responses. Authenticated app requests are same-origin.

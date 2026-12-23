@@ -1475,7 +1475,7 @@ try {
     mig.close();
   }
 
-  console.log('\nPASS: Rainforce 2.1.6.4 acceptance, 111 original SAT practice questions, authentication and Origin checks, timezone-correct campaign/analytics dates, PWA access behind auth, Mission Control completion, immutable campaign settings, IELTS integration, evidence and persistence, build/route/content consistency, migrations, privacy boundaries, and regressions.');
+  console.log(`\nPASS: Rainforce ${pkg.version} acceptance, 111 original SAT practice questions, authentication and Origin checks, timezone-correct campaign/analytics dates, PWA access behind auth, Mission Control completion, immutable campaign settings, IELTS integration, evidence and persistence, build/route/content consistency, migrations, privacy boundaries, and regressions.`);
 } catch(error) {
   console.error('\nFAIL:',error);process.exitCode=1;
 } finally {
