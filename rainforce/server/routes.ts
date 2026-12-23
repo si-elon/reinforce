@@ -22,14 +22,18 @@ import * as ledger from "./domain/ledger.ts";
 import * as verdict from "./domain/verdict.ts";
 import { ftsAvailable } from "./db/migrations.ts";
 
-export function buildRouter(db: any, dbPath: string) {
+export function buildRouter(db: any, dbPath: string, hosted = false) {
   const r = new Router();
 
   // ---- health + shell ------------------------------------------------------
-  r.route("GET", "/api/health", () => json({ ok: true, host: "127.0.0.1", dbPath, runtime: "bun",
-    topicCount: Number((db.prepare("SELECT COUNT(*) AS n FROM topics").get() as any).n || 0),
-    questionCount: Number((db.prepare("SELECT COUNT(*) AS n FROM questions").get() as any).n || 0),
-    vocabularyCount: Number((db.prepare("SELECT COUNT(*) AS n FROM vocabulary").get() as any).n || 0) }));
+  r.route("GET", "/api/health", () => {
+    const status = { ok: true, runtime: "bun" };
+    if (hosted) return json(status);
+    return json({ ...status, host: "127.0.0.1", dbPath,
+      topicCount: Number((db.prepare("SELECT COUNT(*) AS n FROM topics").get() as any).n || 0),
+      questionCount: Number((db.prepare("SELECT COUNT(*) AS n FROM questions").get() as any).n || 0),
+      vocabularyCount: Number((db.prepare("SELECT COUNT(*) AS n FROM vocabulary").get() as any).n || 0) });
+  });
   r.route("GET", "/api/bootstrap", () => json(plan.bootstrap(db)));
   r.route("GET", "/api/counters", () => json(plan.counters(db)));
 

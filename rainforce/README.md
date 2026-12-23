@@ -2,7 +2,12 @@
 
 A private, local-first Rainforce SAT + IELTS Academic learning application. It keeps SAT and IELTS Academic in one application, with guided IELTS lessons, fixed missions, official/partner external practice links, resource references, and manual assessment tracking alongside the existing SAT curriculum, vocabulary, revision, analytics, and local persistence. The 2.x engine line (the Mission Control re-conception build) has landed real learner-facing capability across its slices — score entry, baseline capture, honest timing, the daily ledger, the campaign verdict, and IELTS poka-yoke — with every existing study record preserved. The current package version is single-sourced in [`package.json`](package.json).
 
-## What is new in 2.1.6.3
+## What is new in 1.6.4
+
+- **Single-user hosting:** `HOST` defaults to `127.0.0.1`; non-loopback binds require `APP_PASSWORD`. Basic auth protects the app and APIs, with only `GET /api/health` public. State-changing requests also require a matching `Origin` host; `http` and `https` are treated equivalently for TLS-terminating proxies.
+- **Timezone-correct campaign dates:** campaign day, baseline dates, analytics day grouping, and Plan missed/today badges follow the configured timezone.
+- **PWA behind auth:** the same-origin manifest and service worker are served through Basic auth; authenticated app requests continue to use the existing offline shell/cache behavior.
+- **Hosted health privacy:** the public health response omits the database path and bind host.
 
 - **Fixed daily loop:** Mission Control starts only the next scheduled block; closing it records task completion. Due reviews, open deviations, missed checkpoints, and recovery signals no longer preempt or re-derive the fixed sequence. Older snapshots are filtered so stale adaptive blocks cannot return after upgrade or backup restore.
 - **Missed work stays missed:** the calendar continues on its original day; missed tasks are marked on the Plan timeline and are never carried forward. Campaign dates, daily target, score goals, and checkpoint positions are locked to the versioned campaign.
@@ -63,7 +68,9 @@ The app does not claim that College Board's public 2026–27 weekend calendar ve
 - systemd user session.
 - A modern desktop browser.
 
-The server binds to `127.0.0.1` only, on port `4173` by default. It is not exposed to the LAN.
+The server binds to `127.0.0.1` by default, on port `4173`. Local installs remain unauthenticated unless `APP_PASSWORD` is set. To host it, set a non-loopback `HOST` and a non-empty `APP_PASSWORD`; otherwise startup is refused. Basic auth protects pages and APIs except `GET /api/health`, and write requests with a missing or mismatched `Origin` are rejected. The public health response omits the database path and bind host.
+
+For a single-user Railway deployment, use `rainforce/` as the root directory, run `bun run build` at build time and `bun run start` at runtime, mount a persistent volume at `/data`, and set `HOST=0.0.0.0`, `XDG_DATA_HOME=/data`, `TZ` to the learner's timezone, and a private `APP_PASSWORD`. The database is stored at `/data/rainforce/rainforce.sqlite`. Set `/api/health` as the healthcheck path. The app does not configure platform volume backups or public domains; set those only after deployment and auth are verified.
 
 ## One-command install on supported Linux desktops
 

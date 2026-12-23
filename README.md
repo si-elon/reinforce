@@ -2,13 +2,13 @@
 
 Rainforce is a local-first SAT + IELTS Academic learning system for Linux desktops. Both learning tracks run in one application and one local database. The current package version is single-sourced in [`rainforce/package.json`](rainforce/package.json) — the build injects it into the app, and the CI consistency gate fails any doc that claims a different one.
 
-## Current release: Rainforce 2.1.6.3
+## Current release: Rainforce 1.6.4
 
-- Simplifies Mission Control around the next fixed scheduled task and its block-completion flow.
-- Keeps the campaign calendar, targets, daily workload, sequence, quotas, and checkpoint positions fixed. Missed work is marked without shifting later work or creating catch-up scheduling.
-- Protects the canonical sequence from out-of-order task completion, missed checkpoint preemption, stale queued snapshots, backup imports, and content-pack upgrades while preserving learner progress.
-- Adds original SAT Reading and Writing practice and skill-specific IELTS practice-resource links.
-- CI verifies the fixed sequence, backup/import behavior, local-data persistence, content consistency, accessibility, and write-free steady-state startup.
+- Supports single-user hosting with optional HTTP Basic authentication, same-host Origin checks for writes, and a public, minimal health endpoint.
+- Keeps local installs loopback-only by default; binding to a non-loopback address requires `APP_PASSWORD`.
+- Uses the configured timezone consistently for campaign days, Plan status, and analytics.
+- Keeps the PWA manifest and service worker available through the authenticated same-origin app.
+- CI verifies authentication, Origin validation, timezone boundaries, persistence, content consistency, accessibility, and write-free steady-state startup.
 
 Update this section in the same change as `rainforce/package.json` for each
 release. GitHub Releases retain their individual version archives and notes;
@@ -49,6 +49,6 @@ This removes the Rainforce application and its service, plus both the current st
 - **SQLite study data:** ~/.local/share/rainforce/rainforce.sqlite
 - **Service:** rainforce.service
 
-On the first update from an earlier installation, the installer checkpoints and copies the old SQLite database into Rainforce, verifies the copy, and retains the original database as a backup. Study data is stored separately from application source and is preserved during updates. The server binds to loopback only. No cloud account, hosted database, analytics, or remote runtime is required.
+On the first update from an earlier installation, the installer checkpoints and copies the old SQLite database into Rainforce, verifies the copy, and retains the original database as a backup. Study data is stored separately from application source and is preserved during updates. Local installs bind to loopback by default. A hosted deployment must set a non-loopback `HOST` and a non-empty `APP_PASSWORD`; only `GET /api/health` is public. No hosted database or analytics service is required.
 
 See [the application README](rainforce/README.md) for the study plan, controls, backup and recovery, and known limitations.

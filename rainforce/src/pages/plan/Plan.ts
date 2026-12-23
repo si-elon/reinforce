@@ -15,7 +15,7 @@ export function PlanPage() {
   const na = plan.value.data?.nextAction;
   const phases = ["Foundation", "Checkpoint 1", "Correction", "Checkpoint 2", "Consolidation", "Taper"];
   const phaseOf = (d: any) => d.day_num <= 7 ? "Foundation" : d.day_num === 8 ? "Checkpoint 1" : d.day_num <= 14 ? "Correction" : d.day_num === 15 ? "Checkpoint 2" : d.day_num <= 18 ? "Consolidation" : "Taper";
-  const todayDate = new Date().toISOString().slice(0, 10);
+  const todayDay = plan.value.data?.todayDay;
   return html`<div class="stack">
     <div class="page-head">
       <div><span class="kicker">Campaign</span><h1 style=${"font-size:24px"}>The 19-day plan</h1>
@@ -30,7 +30,7 @@ export function PlanPage() {
         <div class="section-head" style=${"position:sticky;top:56px;background:var(--canvas);padding:4px 0;z-index:5"}><h2>${phase}</h2><span class="xs muted">${rows.length} days</span></div>
         <div class="stack" style=${"gap:8px"}>
         ${rows.map((d: any) => {
-          const missed = d.date < todayDate && d.completedCount < d.taskCount;
+          const missed = d.day_num < todayDay && d.completedCount < d.taskCount;
           return html`<button class="card card-pad" style=${"cursor:pointer;display:flex;gap:16px;align-items:center;width:100%;text-align:left;font:inherit;color:inherit"}
           aria-label=${`${missed ? "Missed; " : ""}Open day ${d.day_num}`} onClick=${() => navigate("/plan/day/" + d.day_num)}>
           <div style=${"width:52px;flex:none"}><b class="num">${d.day_num}</b><div class="xs muted">${fmtDate(d.date)}</div></div>
@@ -56,7 +56,7 @@ export function DayDetailPage({ n }: { n: string }) {
   const d = day.value.data;
   if (!d) return EmptyState({ title: "Day not found", body: "Days run from 1 to 19.", action: Button({ children: "Back to the plan", onClick: () => navigate("/plan") }) });
   const open = (t: any) => { drawerTask.value = t; };
-  const dayPast = d.date < new Date().toISOString().slice(0, 10);
+  const dayPast = d.day_num < d.today;
   const missed = dayPast && d.tasks.some((task: any) => !task.completed);
   return html`<div class="stack">
     <nav class="crumbs"><a href="/plan" onClick=${(e: any) => { e.preventDefault(); navigate("/plan"); }}>Plan</a><span class="sep">/</span><span>Day ${d.day_num}</span></nav>

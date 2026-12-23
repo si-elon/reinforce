@@ -4,7 +4,7 @@
 // zero-write steady-state boot, server-side sessions with authoritative exam
 // timing, SRS v2, FTS search, mistake library, backup v3, legacy redirects,
 // and the v3->v5 migration fixture with pre-upgrade backup.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,7 +20,8 @@ import { nextVocabState, nextTopicInterval } from "../src/shared/srs.ts";
 const pkg=JSON.parse(readFileSync(join(import.meta.dir,'..','package.json'),'utf8'));
 const temp=await mkdtemp(join(tmpdir(),'satcc-test-'));
 const port=4197;
-const env={...process.env,HOME:temp,XDG_DATA_HOME:join(temp,'.local','share'),RAINFORCE_DB_PATH:join(temp,'rainforce.sqlite'),PORT:String(port)};
+const env={...process.env,HOME:temp,XDG_DATA_HOME:join(temp,'.local','share'),RAINFORCE_DB_PATH:join(temp,'rainforce.sqlite'),PORT:String(port),APP_PASSWORD:""};
+delete env.HOST;
 let child;
 let legacyChild;
 let v2Child;
@@ -40,8 +41,8 @@ const start=()=>{
 };
 const stop=()=>new Promise(resolve=>{if(!child||child.exitCode!==null||child.signalCode!==null)return resolve();child.once('exit',resolve);child.kill('SIGTERM');});
 const wait=async(b=base)=>{for(let i=0;i<120;i++){try{const r=await fetch(`${b}/api/health`);if(r.ok)return await r.json();}catch{}await new Promise(r=>setTimeout(r,250));}throw new Error('Server did not start.');};
-const req=async(path,method='GET',body)=>{const r=await fetch(`${base}${path}`,{method,headers:{'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});const data=(r.headers.get('content-type')||'').includes('json')?await r.json():await r.text();return {status:r.status,data};};
-const startOn=(dbPath,serverPort)=>{const c=spawn(process.execPath,['run','server/index.ts'],{cwd:process.cwd(),env:{...process.env,HOME:temp,XDG_DATA_HOME:join(temp,'data'),RAINFORCE_DB_PATH:dbPath,PORT:String(serverPort)},stdio:['ignore','pipe','pipe']});c.stdout.on('data',d=>process.stdout.write(d));c.stderr.on('data',d=>process.stderr.write(d));return c;};
+const req=async(path,method='GET',body)=>{const r=await fetch(`${base}${path}`,{method,headers:{'content-type':'application/json',origin:base},...(body===undefined?{}:{body:JSON.stringify(body)})});const data=(r.headers.get('content-type')||'').includes('json')?await r.json():await r.text();return {status:r.status,data};};
+const startOn=(dbPath,serverPort,extraEnv={})=>{const c=spawn(process.execPath,['run','server/index.ts'],{cwd:process.cwd(),env:{...process.env,HOME:temp,XDG_DATA_HOME:join(temp,'data'),RAINFORCE_DB_PATH:dbPath,PORT:String(serverPort),HOST:"127.0.0.1",APP_PASSWORD:"",...extraEnv},stdio:['ignore','pipe','pipe']});c.stdout.on('data',d=>process.stdout.write(d));c.stderr.on('data',d=>process.stderr.write(d));return c;};
 const stopIt=(c)=>new Promise(resolve=>{if(!c||c.exitCode!==null||c.signalCode!==null)return resolve();c.once('exit',resolve);c.kill('SIGTERM');}); 
 
 try {
@@ -104,6 +105,94 @@ try {
   start();
   const health=await wait();
   assert.equal(health.ok,true);assert.equal(health.runtime,"bun");assert.equal(health.topicCount,26);assert.equal(health.vocabularyCount,380);
+  assert.ok(health.dbPath && health.host === "127.0.0.1", "local health diagnostics remain compatible");
+
+  // ------------------------------------------- optional Basic auth + Origin
+  {
+    const authPort=4192;
+    const authBase=`http://127.0.0.1:${authPort}`;
+    const authPassword="one-user-test-password";
+    const authHeader=`Basic ${Buffer.from(`learner:${authPassword}`).toString("base64")}`;
+    const protectedServer=startOn(join(temp,"auth.sqlite"),authPort,{HOST:"127.0.0.1",APP_PASSWORD:authPassword});
+    try {
+      for(let i=0;i<120;i++){try{if((await fetch(`${authBase}/api/health`)).ok)break;}catch{}await new Promise(r=>setTimeout(r,50));}
+      const noPassword=await fetch(`${authBase}/`);
+      assert.equal(noPassword.status,401,"pages require Basic auth when APP_PASSWORD is set");
+      assert.match(noPassword.headers.get("www-authenticate")||"",/^Basic/);
+      for(const path of ["/api/bootstrap","/manifest.webmanifest","/sw.js","/assets/app.js"]){
+        assert.equal((await fetch(`${authBase}${path}`)).status,401,`${path} requires Basic auth`);
+      }
+      assert.equal((await fetch(`${authBase}/api/health`)).status,200,"GET health remains public");
+      const authorizedHeaders={authorization:authHeader};
+      assert.equal((await fetch(`${authBase}/`,{headers:authorizedHeaders})).status,200);
+      assert.equal((await fetch(`${authBase}/manifest.webmanifest`,{headers:authorizedHeaders})).status,200,"the PWA manifest works after auth");
+      assert.equal((await fetch(`${authBase}/sw.js`,{headers:authorizedHeaders})).status,200,"the service worker script works after auth");
+      for(const method of ["POST","PATCH","PUT","DELETE"]){
+        const path=`${authBase}/api/no-such-route`;
+        const unauthorized=await fetch(path,{method});
+        assert.equal(unauthorized.status,401,`${method} without password is rejected`);
+        const mismatched=await fetch(path,{method,headers:{authorization:authHeader,origin:"https://attacker.invalid"}});
+        assert.equal(mismatched.status,403,`${method} with a foreign Origin is rejected`);
+        const missing=await fetch(path,{method,headers:{authorization:authHeader}});
+        assert.equal(missing.status,403,`${method} without Origin is rejected`);
+        const sameHost=await fetch(path,{method,headers:{authorization:authHeader,origin:`https://127.0.0.1:${authPort}`}});
+        assert.equal(sameHost.status,404,`${method} accepts the public HTTPS origin through a TLS proxy`);
+      }
+    } finally { await stopIt(protectedServer); }
+
+    let startupError="";
+    const unprotectedRemote=startOn(join(temp,"unprotected-remote.sqlite"),65536,{HOST:"0.0.0.0",APP_PASSWORD:""});
+    unprotectedRemote.stderr.on("data",d=>startupError+=String(d));
+    const exitCode=await new Promise<number|null>((resolve,reject)=>{
+      const timeout=setTimeout(()=>{unprotectedRemote.kill("SIGTERM");reject(new Error("A non-loopback server without APP_PASSWORD did not refuse startup."));},3000);
+      unprotectedRemote.once("exit",(code)=>{clearTimeout(timeout);resolve(code);});
+    });
+    assert.notEqual(exitCode,0,"non-loopback binds cannot start without APP_PASSWORD");
+    assert.match(startupError,/APP_PASSWORD must be set/);
+  }
+
+  // Hosted health checks reveal status only; local diagnostics remain available.
+  {
+    const { buildRouter }=await import("../server/routes.ts");
+    const db=new Database(env.RAINFORCE_DB_PATH,{readonly:true});
+    const hostedHealth=buildRouter(db,"/private/data/rainforce.sqlite",true).match("GET","/api/health");
+    assert.ok("handler" in hostedHealth);
+    const payload=await (await hostedHealth.handler({req:new Request("http://localhost/api/health"),url:new URL("http://localhost/api/health"),params:{}})).json();
+    assert.deepEqual(payload,{ok:true,runtime:"bun"});
+    db.close();
+  }
+
+  // -------------------------- calendar dates follow configured timezone
+  {
+    const { ensureBaseSchema:ensureSchema }=await import("../server/db/schema.ts");
+    const { applyMigrations:migrate }=await import("../server/db/migrations.ts");
+    const { loadContent:seed }=await import("../server/db/content.ts");
+    const dbPath=join(temp,"tashkent-dates.sqlite");
+    const db=new Database(dbPath);
+    ensureSchema(db);await migrate(db,dbPath);seed(db);
+    const question=db.prepare("SELECT id,topic_id FROM questions LIMIT 1").get() as any;
+    db.prepare("INSERT INTO attempts(question_id,topic_id,selected_answer,correct,mode,created_at) VALUES(?,?,?,1,'learning',?)")
+      .run(question.id,question.topic_id,"0","2026-12-20T19:30:00.000Z");
+    db.close();
+    const code=`
+      import { Database } from "bun:sqlite";
+      import { currentDay } from "./server/domain/plan.ts";
+      import { dateInConfiguredTimeZone } from "./server/domain/dates.ts";
+      import { trend, legacyAnalytics } from "./server/domain/analytics.ts";
+      const db=new Database(process.env.TEST_DATE_DB,{readonly:true});
+      console.log(JSON.stringify({
+        date:dateInConfiguredTimeZone(new Date("2026-12-20T19:00:00.000Z")),
+        day:currentDay(db,new Date("2026-12-20T19:00:00.000Z")),
+        trend:trend(db).series[0].date,
+        legacy:legacyAnalytics(db).attemptsByDay[0].date
+      }));
+      db.close();
+    `;
+    const check=spawnSync(process.execPath,["-e",code],{cwd:process.cwd(),env:{...process.env,TZ:"Asia/Tashkent",TEST_DATE_DB:dbPath},encoding:"utf8"});
+    assert.equal(check.status,0,check.stderr);
+    const dateResult=JSON.parse(check.stdout.trim());
+    assert.deepEqual(dateResult,{date:"2026-12-21",day:3,trend:"2026-12-21",legacy:"2026-12-21"});
+  }
 
   // --------------------------------------------- bootstrap shell + counters
   const bootstrapResponse=await fetch(`${base}/api/bootstrap`);
@@ -1386,7 +1475,7 @@ try {
     mig.close();
   }
 
-  console.log('\nPASS: Rainforce 2.1.6.3 fixed-sequence acceptance, 111 original SAT practice questions, Mission Control completion, no-preemption gates for missed checkpoints/reviews/deviations, stale-snapshot filtering, immutable campaign settings across backup import, IELTS integration, evidence and persistence, build/route/content consistency, migrations, privacy boundaries, and regressions.');
+  console.log('\nPASS: Rainforce 1.6.4 acceptance, 111 original SAT practice questions, authentication and Origin checks, timezone-correct campaign/analytics dates, PWA access behind auth, Mission Control completion, immutable campaign settings, IELTS integration, evidence and persistence, build/route/content consistency, migrations, privacy boundaries, and regressions.');
 } catch(error) {
   console.error('\nFAIL:',error);process.exitCode=1;
 } finally {
