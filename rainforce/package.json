@@ -1,6 +1,6 @@
 {
   "name": "rainforce",
-  "version": "2.1.7",
+  "version": "2.1.6.7",
   "private": true,
   "type": "module",
   "description": "Rainforce single-user SAT and IELTS Academic learning system for desktop and Cloudflare Workers.",

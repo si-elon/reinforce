@@ -2,7 +2,7 @@
 
 Rainforce is a local-first SAT + IELTS Academic learning system for Linux desktops. Both learning tracks run in one application and one local database. The current package version is single-sourced in [`rainforce/package.json`](rainforce/package.json) — the build injects it into the app, and the CI consistency gate fails any doc that claims a different one.
 
-## Current release: Rainforce 2.1.7
+## Current release: Rainforce 2.1.6.7
 
 - Adds a Cloudflare Workers deployment with protected static pages/APIs, SQLite-backed Durable Object persistence, and scheduled private R2 backups.
 - Keeps Cloudflare's public Worker route disabled by default until the password-protected deployment has been verified.

@@ -2,7 +2,7 @@
 
 A private, single-user Rainforce SAT + IELTS Academic learning application. It keeps SAT and IELTS Academic in one application, with guided IELTS lessons, fixed missions, official/partner external practice links, resource references, and manual assessment tracking alongside the existing SAT curriculum, vocabulary, revision, analytics, and persistent storage. The 2.x engine line (the Mission Control re-conception build) has landed real learner-facing capability across its slices — score entry, baseline capture, honest timing, the daily ledger, the campaign verdict, and IELTS poka-yoke — with every existing study record preserved. The current package version is single-sourced in [`package.json`](package.json).
 
-## What is new in 2.1.7
+## What is new in 2.1.6.7
 
 - **Cloudflare Workers hosting:** Cloudflare serves the same-origin frontend and API; the synchronous domain layer runs against a single SQLite-backed Durable Object. Cloudflare Workers uses Node.js, not Bun.
 - **Private by default:** HTTP Basic auth protects pages, PWA assets, and APIs; only `GET /api/health` is public. Write requests require a matching Origin host. The public Worker domain is disabled until you intentionally configure a route.
